@@ -126,6 +126,15 @@ func test_state_round_trip() -> void:
 			if a.armour[loc] < a.max_armour[loc]:
 				damaged += 1
 	check(damaged > 0, "the battle did some damage to compare")
+	# The joiner's visibility follows the host's spotting, not the local sim.
+	for side in [1, 2]:
+		check_eq(rep.battle.spotted[side], host.battle.spotted[side], "spotted set %d" % side)
+		var spotted_any := false
+		for u in host.battle.units:
+			if host.battle.is_spotted(side, u):
+				spotted_any = true
+		check(spotted_any or host.battle.spotted[side].is_empty(),
+			"side %d spots something after 40 s" % side)
 	host.free()
 	rep.free()
 
@@ -164,6 +173,18 @@ func test_bad_state_changes_nothing() -> void:
 	var c7 := good.duplicate(true)
 	c7.step = -1
 	cases.append(c7)
+	var c8 := good.duplicate(true)
+	c8.spot1 = "x"
+	cases.append(c8)
+	var c9 := good.duplicate(true)
+	c9.spot2 = -1.0
+	cases.append(c9)
+	var c10 := good.duplicate(true)
+	c10.spot1 = NAN
+	cases.append(c10)
+	var c11 := good.duplicate(true)
+	c11.spot1 = 1.5
+	cases.append(c11)
 	for m in cases:
 		check(NetProtocol.apply_state(m, rep.battle) != "", "refused")
 	check_eq(rep.battle.units[0].position, before, "unchanged")

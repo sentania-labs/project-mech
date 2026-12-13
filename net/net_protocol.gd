@@ -72,6 +72,10 @@ const EVENT_FIELDS := {
 ##   11 heat, 12 overheated (0/1), 13 heat_level,
 ##   14..19 armour (six locations), 20..25 structure, 26.. reload per mount
 const UNIT_FIXED := 26
+## One bit per unit per side in the state packet's "spotted" list: bit
+## (16 * (side - 1) + unit id), so a side's set of enemy ids rides in one
+## int. MAX_UNITS caps ids below 16.
+const SPOT_BITS := 32
 
 
 # --- packing -----------------------------------------------------------
@@ -328,7 +332,18 @@ static func encode_state(battle: Battle) -> Dictionary:
 		if shots.size() >= MAX_SHOTS * 6:
 			break
 		shots.append_array([s.unit, s.target, s.mount, s.fired_at, s.land_at, 1 if s.hit else 0])
-	return {"t": "state", "step": battle.step_count, "time": battle.elapsed, "units": units, "shots": shots}
+	# The spotted sets ride as two ints, one bit per enemy unit id: bit
+	# (16 * (side - 1) + unit id). A side's set is only ever enemy ids.
+	var spot1 := 0
+	var spot2 := 0
+	for id in battle.spotted.get(1, []):
+		if id is int and id >= 0 and id < 16:
+			spot1 |= 1 << id
+	for id in battle.spotted.get(2, []):
+		if id is int and id >= 0 and id < 16:
+			spot2 |= 1 << id
+	return {"t": "state", "step": battle.step_count, "time": battle.elapsed, "units": units,
+		"shots": shots, "spot1": float(spot1), "spot2": float(spot2)}
 
 
 ## Check state packet `msg` against `battle` (the joiner's copy, built from
@@ -348,6 +363,12 @@ static func apply_state(msg: Dictionary, battle: Battle) -> String:
 	if not shots is PackedFloat64Array or (shots as PackedFloat64Array).size() % 6 != 0 \
 			or (shots as PackedFloat64Array).size() > MAX_SHOTS * 6:
 		return "bad shots"
+	var spot1: Variant = msg.get("spot1")
+	var spot2: Variant = msg.get("spot2")
+	if not _finite(spot1) or not _finite(spot2) or float(spot1) < 0.0 or float(spot1) >= float(1 << 16) \
+			or float(spot2) < 0.0 or float(spot2) >= float(1 << 16) \
+			or float(spot1) != floorf(float(spot1)) or float(spot2) != floorf(float(spot2)):
+		return "bad spotted sets"
 	# Check everything before changing anything.
 	for i in battle.units.size():
 		var err := _unit_error(units[i], battle.units[i], battle.units.size())
@@ -365,7 +386,20 @@ static func apply_state(msg: Dictionary, battle: Battle) -> String:
 	battle.step_count = step
 	battle.elapsed = time
 	battle.shots = new_shots
+	# The joiner never runs the spotting pass: its visibility comes from the
+	# host's sets, which carry only this battle's unit ids (already checked).
+	battle.spotted = {1: _spot_ids(int(spot1), battle), 2: _spot_ids(int(spot2), battle)}
 	return ""
+
+
+## The unit ids set in a spotted-set integer, filtered to this battle's own
+## units (a host packet can only carry ids it has, and the range was checked).
+static func _spot_ids(bits: int, battle: Battle) -> Array:
+	var out: Array = []
+	for i in battle.units.size():
+		if bits & (1 << i):
+			out.append(i)
+	return out
 
 
 static func _unit_error(v: Variant, u: SimUnit, unit_count: int) -> String:
