@@ -81,7 +81,7 @@ func setup(u: SimUnit, ground_provider: Object, wreckage: Node3D) -> void:
 	body = Node3D.new()
 	body.name = "Body"
 	add_child(body)
-	if model_exists(mech_id):
+	if model_exists(mech_id) and load(model_path(mech_id)) is PackedScene:
 		_build_model()
 	else:
 		_build_pending_marker()
@@ -119,8 +119,42 @@ func _build_model() -> void:
 	var box := _model_aabb()
 	if layout is Dictionary:
 		walker.setup(model, layout)
+		scale_gait(walker, leg_length(layout))
 	height = box.end.y
 	radius = maxf(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z)))
+
+
+## The walker's gait settings are tuned on the light mechs (legs about
+## REFERENCE_LEG metres). Bigger mechs swing their legs like longer
+## pendulums: times and the walk-to-run speeds scale with the square root of
+## leg length, distances (bob, sway, crouch) with leg length.
+const REFERENCE_LEG := 4.1
+
+
+static func leg_length(layout: Dictionary) -> float:
+	var piv := {}
+	for p in layout.parts:
+		piv[String(p.name)] = Vector3(p.pivot[0], p.pivot[1], p.pivot[2])
+	var total := 0.0
+	for side in ["left", "right"]:
+		var hip: Vector3 = piv.get("leg_%s_upper" % side, Vector3.ZERO)
+		var knee: Vector3 = piv.get("leg_%s_lower" % side, Vector3.ZERO)
+		var ankle: Vector3 = piv.get("leg_%s_foot" % side, Vector3.ZERO)
+		total += hip.distance_to(knee) + knee.distance_to(ankle)
+	return total * 0.5
+
+
+static func scale_gait(w: MechWalker, leg: float) -> void:
+	var k := clampf(leg / REFERENCE_LEG, 0.5, 3.0)
+	var t := sqrt(k)
+	for key in ["stance_time", "swing_time_slow", "swing_time_fast", "min_double_support",
+			"run_swing_slow", "run_swing_fast"]:
+		w.set(key, float(w.get(key)) * t)
+	for key in ["run_start_speed", "run_full_speed", "speed_for_fast_swing"]:
+		w.set(key, float(w.get(key)) * t)
+	for key in ["bob_height", "sway_width", "crouch_per_stance", "settle_distance", "min_stance", "run_crouch"]:
+		w.set(key, float(w.get(key)) * k)
+	w.body_spring_hz = w.body_spring_hz / t
 
 
 func _model_aabb() -> AABB:
