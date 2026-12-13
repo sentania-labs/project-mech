@@ -6,3 +6,7 @@ captures/
 *.translation
 export_presets.cfg.bak
 *.tmp
+
+# Worker notes from task worktrees; never part of the project
+/REPORT.md
+/REVIEW.md
