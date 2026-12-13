@@ -12,7 +12,7 @@ func _top_speed(b: Battle, u: SimUnit, seconds: float) -> float:
 	return top
 
 func test_move_order_reaches_point() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)
 	b.order_move(u, Vector2(40, 30))  # behind and to the right
 	b.run(20.0)
@@ -23,7 +23,7 @@ func test_move_order_reaches_point() -> void:
 	check_eq(arrived.size(), 1, "one arrival event")
 
 func test_turning_takes_time_and_no_strafe() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)  # faces -Z
 	b.order_move(u, Vector2(0, 100))  # straight behind
 	b.run(1.0)  # 90 deg/s: only half way round
@@ -33,7 +33,7 @@ func test_turning_takes_time_and_no_strafe() -> void:
 	check(u.position.y > 0.5, "now walking toward the goal")
 	# Every move is along the heading: no sideways motion.
 	var last := Vector2.ZERO
-	var b2 := Battle.new(1)
+	var b2 := F.battle(1)
 	var v := b2.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)
 	b2.order_move(v, Vector2(30, -30))
 	for i in 120:
@@ -44,7 +44,7 @@ func test_turning_takes_time_and_no_strafe() -> void:
 			check(d.normalized().dot(v.forward()) > 0.999, "moved along heading at step %d" % i)
 
 func test_stop_order() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)
 	b.order_move(u, Vector2(0, -500))
 	b.run(3.0)
@@ -56,7 +56,7 @@ func test_stop_order() -> void:
 	check_eq(u.position, p, "stays put")
 
 func test_one_leg_lost_drops_speed() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var whole := b.add_unit(F.mech_def(), 1, Vector2.ZERO)
 	var lame := b.add_unit(F.mech_def(), 1, Vector2(50, 0))
 	b.damage_location(lame, "leg_left", 30.0)
@@ -68,7 +68,7 @@ func test_one_leg_lost_drops_speed() -> void:
 	check(s_lame > 0.5 and s_lame <= s_whole * SimUnit.CRAWL_FACTOR + 0.01, "lame crawls, %f vs %f" % [s_lame, s_whole])
 
 func test_both_legs_lost_cannot_move() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO)
 	b.order_move(u, Vector2(0, -200))
 	b.run(2.0)
@@ -86,34 +86,34 @@ func test_both_legs_lost_cannot_move() -> void:
 	check_eq(u.speed, 0.0, "speed zero")
 
 func test_slope_slows() -> void:
-	var flat := Battle.new(1)
+	var flat := F.battle(1)
 	var g := F.StripGround.new()
 	g.slope_deg = 25.0
-	var hill := Battle.new(1, g)
+	var hill := F.battle(1, g)
 	var s_flat := _top_speed(flat, flat.add_unit(F.mech_def(), 1, Vector2.ZERO), 6.0)
 	var s_hill := _top_speed(hill, hill.add_unit(F.mech_def(), 1, Vector2.ZERO), 6.0)
 	check(s_hill < s_flat * 0.75, "slope slows: %f vs %f" % [s_hill, s_flat])
 	g.slope_deg = 45.0
-	var steep := Battle.new(1, g)
+	var steep := F.battle(1, g)
 	var s_steep := _top_speed(steep, steep.add_unit(F.mech_def(), 1, Vector2.ZERO), 6.0)
 	check(s_steep < s_hill, "steeper is slower: %f vs %f" % [s_steep, s_hill])
 
 func test_water_slows() -> void:
-	var flat := Battle.new(1)
+	var flat := F.battle(1)
 	var g := F.StripGround.new()
 	g.depth = 1.5
-	var wet := Battle.new(1, g)
+	var wet := F.battle(1, g)
 	var s_flat := _top_speed(flat, flat.add_unit(F.mech_def(), 1, Vector2.ZERO), 6.0)
 	var s_wet := _top_speed(wet, wet.add_unit(F.mech_def(), 1, Vector2.ZERO), 6.0)
 	check(s_wet < s_flat * 0.75, "water slows: %f vs %f" % [s_wet, s_flat])
 
 func test_attack_order_closes_and_faces() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var a := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)
 	var t := b.add_unit(F.mech_def(), 2, Vector2(300, 0), 0.0)
 	b.order_attack(a, t)
 	b.run(40.0)
 	var d := a.position.distance_to(t.position)
-	check(d <= a.engage_range + 1.0 and d > a.engage_range - 15.0, "holds near engage range, %f" % d)
+	check(d <= a.engage_range() + 1.0 and d > a.engage_range() - 15.0, "holds near engage range, %f" % d)
 	check(a.forward().dot((t.position - a.position).normalized()) > 0.99, "faces target")
 	check_eq(a.speed, 0.0, "stopped in range")

@@ -3,7 +3,7 @@ extends TestCase
 const F = preload("res://tests/sim/sim_fixtures.gd")
 
 func _battle() -> Battle:
-	return Battle.new(7)
+	return F.battle(7)
 
 func _has_event(b: Battle, type: String, key: String = "", value = null) -> bool:
 	for e in b.events:
@@ -70,7 +70,7 @@ func test_head_destroyed_ends_unit() -> void:
 	check(u.destroyed, "destroyed by head")
 
 func test_rear_and_front_hits_land_differently() -> void:
-	var b := Battle.new(1234)
+	var b := F.battle(1234)
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)  # faces -Z
 	var front := {}
 	var rear := {}
@@ -90,7 +90,7 @@ func test_rear_and_front_hits_land_differently() -> void:
 	check(front["arm_left"] + front["arm_right"] > 2 * (rear["arm_left"] + rear["arm_right"]), "front arms %s rear arms %s" % [front, rear])
 	check(front["head"] > 2 * rear["head"], "front head %d rear head %d" % [front["head"], rear["head"]])
 	# Same through apply_hit, which turns the unit's heading into account.
-	var b2 := Battle.new(99)
+	var b2 := F.battle(99)
 	var t := b2.add_unit(F.mech_def(), 2, Vector2.ZERO, PI / 2.0)  # faces -X
 	check_eq(HitTable.arc_for(t.position, t.heading, Vector2(-30, 0)), "front", "turned unit, shot from -X is front")
 	check_eq(HitTable.arc_for(t.position, t.heading, Vector2(0, 30)), "left", "turned unit: +Z is its left")

@@ -5,20 +5,28 @@ code reads this state and the event list; it never writes them.
 
 | File | Class | What |
 |---|---|---|
-| `battle.gd` | `Battle` | units, orders, fixed step, `apply_hit`, events, seeded generator |
-| `sim_unit.gd` | `SimUnit` | one mech's state: position, heading, speed, armour, structure, weapons |
+| `battle.gd` | `Battle` | units, orders, fixed step, firing, shots in flight, `apply_hit`, events, seeded generator |
+| `sim_unit.gd` | `SimUnit` | one mech's state: position, heading, speed, armour, structure, mounts, weapon and heat state, engage range |
+| `accuracy.gd` | `Accuracy` | chance to hit; every accuracy number is here |
+| `auto_orders.gd` | `AutoOrders` | tests and demos only: each unit attacks the nearest living enemy, switching when another is strictly nearer |
 | `ground.gd` | `Ground` | ground interface, flat and dry by default |
 | `hit_table.gd` | `HitTable` | shot arc and hit location table |
+| `weapons/weapon_state.gd` | | one unit's reload timers and heat (see `weapons/README.md`) |
 
 ## Running a battle
 
 ```gdscript
-var b := Battle.new(seed, my_ground)   # ground optional, flat Ground if null
-var u := b.add_unit(definition, 1, Vector2(x, z), heading)
+var data := preload("res://data/loader.gd").load_all()
+var b := Battle.new(seed, data.weapons, my_ground)  # ground optional, flat Ground if null
+var u := b.add_unit(data.units["light_01"], 1, Vector2(x, z), heading)
 b.order_move(u, Vector2(x, z))         # or order_attack(u, target), order_stop(u)
 b.step()                               # one step of Battle.DT = 1/30 s
 for e in b.take_events(): ...          # read and clear
 ```
+
+`tools/fight.sh [seed]` fights the eight real units with `AutoOrders` and
+prints the log. The fight ends when a side is gone and no shot is still in
+flight (both gone is a draw). `tools/skirmish.gd` holds that setup for tests.
 
 - 30 steps per second (`Battle.STEPS_PER_SECOND`). Call `step()` with the
   default `Battle.DT`. `run(seconds)` is a test helper. `time()` is the sum
@@ -36,25 +44,63 @@ for e in b.take_events(): ...          # read and clear
   (`battle.owns(u)` is false), so a stale unit from another battle cannot
   alias a local id.
 
-## Unit definition keys
+## Unit definitions
 
-`add_unit` takes a plain Dictionary. Keys read (all optional, defaults in
-brackets):
+`add_unit` takes a unit definition exactly as `data/loader.gd` returns it
+(format in `data/README.md`), and the battle's weapon dictionary must hold
+every `weapon_id` it mounts. The simulation reads `top_speed` (m/s),
+`turn_rate` (radians/s), `heat_capacity`, `cooling_per_second`,
+`locations.<loc>.armour/structure` and `weapon_mounts`; other keys stay in
+`unit.definition`. There are no defaults: `SimUnit.definition_errors(def,
+weapons)` lists anything missing or wrong, and `add_unit` refuses such a
+unit with `push_error` and returns null.
 
-| Key | Type | Meaning |
-|---|---|---|
-| `max_speed` | float | top speed on flat dry ground, m/s [10] |
-| `turn_rate` | float | degrees per second [90] |
-| `acceleration` | float | m/s² [4]; braking is twice this |
-| `engage_range` | float | an attack order closes to this distance, then holds and faces, m [150] |
-| `armour` | Dictionary | location -> armour points [10 each] |
-| `structure` | Dictionary | location -> structure points [5 each] |
-| `weapons` | Array of Dictionary | each must have `location` (one of the six; default `torso`); other keys are kept untouched for the weapons task |
+- Acceleration is not in the data: a unit reaches top speed in
+  `SimUnit.TIME_TO_TOP_SPEED` (2 s); braking is twice as strong.
+- Mount index `i` is the position in `weapon_mounts`; `unit.weapons[i]` is
+  the mount, `unit.weapon_defs[i]` its weapon definition,
+  `unit.weapons_at[loc]` the mount indices on a location.
+- A location with 0 structure starts destroyed (the data files never do
+  this; tests use it). `add_unit` emits its `part_destroyed`, and
+  `unit_immobilized` / `unit_destroyed` if that follows.
 
-Locations: `head`, `torso`, `arm_left`, `arm_right`, `leg_left`, `leg_right`.
-A location given 0 structure starts destroyed (`add_unit` emits its
-`part_destroyed`, and `unit_immobilized` / `unit_destroyed` if that follows).
-Any other keys (`id`, names, ...) are ignored and kept in `unit.definition`.
+## Attacking and firing
+
+- Engage range (`unit.engage_range()`): the distance, among each working
+  weapon's `min_range` and `optimal_range`, at which the working weapons
+  deal the most expected damage per second against a still target
+  (`Accuracy.expected_dps`: salvo damage / reload x hit chance), the farther
+  on a tie. Between those distances the total can only fall, so the best is
+  always one of them. It is recomputed as weapons are lost; with none left
+  it is 0. Example: `heavy_02` closes to 210 m (rockets at their optimal,
+  cannon still at full accuracy); with its rocket arm gone, 530 m.
+- An attack order walks toward the target until within engage range, then
+  stands and turns to face it.
+- Each step, a unit under an attack order whose target is within
+  `Battle.FIRE_ARC` (30°) of its heading fires every mount that is working
+  (its location not destroyed), ready (reloaded, unit not overheated, per
+  `weapons/weapon_state.gd`) and in range (`min_range` to `max_range`,
+  inclusive, with the same 0.001 m slack, `Battle.ENGAGE_TOLERANCE`, that
+  lets an attacker hold just outside its engage range). Firing happens while closing too, so longer-range weapons
+  open fire first.
+- Every shot of a salvo rolls its own hit from `battle.rng` when fired, with
+  `Accuracy.hit_chance(weapon, distance, target speed)`. It lands
+  `distance / projectile_speed` seconds later (0 speed: the same step), at
+  the first step whose time has reached that. In flight it is in
+  `battle.shots`. A hit goes through `apply_hit` from the position it was
+  fired from; a shot whose target is destroyed before it lands misses.
+- All units choose their shots before any shot of that step lands, so the
+  order units were added gives no first-strike advantage.
+- Heat: firing adds heat, cooling runs every step. A salvo that takes heat
+  over capacity locks every mount until heat falls below 60 % of capacity.
+
+## Accuracy
+
+`sim/accuracy.gd`: chance = `BASE_HIT` (0.3) x range factor x speed factor.
+Range factor is 1 out to optimal range, then falls linearly to
+`RANGE_FLOOR` (0.2) at max range. Speed factor is 1 - 0.025 per m/s of the
+target's current speed, floored at 0.45. Tuned so the eight-unit skirmish
+lasts about one to two and a half minutes.
 
 ## Movement
 
@@ -123,12 +169,19 @@ steps carry the last step's number).
 | `part_destroyed` | `unit`, `location`, `weapons_lost` (weapon indices) |
 | `unit_immobilized` | `unit` (second leg gone) |
 | `unit_destroyed` | `unit`, `cause` (`head` or `torso`) |
+| `weapon_fired` | `unit`, `mount`, `weapon` (weapon id), `location` (mount location), `target`, `shots`, `distance`, `chance` (per shot), `travel_time` (s, 0 for instant) |
+| `shot_landed` | `unit` (shooter), `target`, `mount`, `weapon`, `damage`, `flight_time`; the `hit` event follows |
+| `shot_missed` | `unit` (shooter), `target`, `mount`, `weapon`, `flight_time`, `reason` (`missed` or `target_destroyed`) |
+| `heat_level` | `unit`, `heat`, `threshold` (fraction of capacity crossed: 0.5, 0.75 or 1.0), `level` (how many are exceeded), `rising` |
+| `overheated` | `unit`, `heat` (weapons locked) |
+| `heat_recovered` | `unit`, `heat` (weapons unlocked) |
 
-Every hit produces exactly one `hit` event.
+Every hit produces exactly one `hit` event. One event per shot of a salvo,
+so a six-shot salvo gives one `weapon_fired` and six landed or missed.
 
 ## Looking at a fight
 
-`tests/sim/scripted_fight.gd` is a 2 v 2 fight with faked weapons. Print its
-log (movement thinned to once a second):
+`tools/fight.sh [seed]` prints the eight-unit skirmish. `tests/sim/scripted_fight.gd`
+is a 2 v 2 fight with fixture mechs. Print its log (movement thinned to once a second):
 
     godot --headless --path . --script res://tests/sim/fight_log.gd -- 4242

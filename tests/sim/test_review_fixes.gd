@@ -8,7 +8,7 @@ func _moved_events(b: Battle, unit_id: int) -> Array:
 
 # 1a. A moving mech told to go somewhere behind it stops and turns in place.
 func test_redirect_behind_does_not_drift_on() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)
 	b.order_move(u, Vector2(0, -1000))
 	b.run(3.0)
@@ -24,9 +24,9 @@ func test_redirect_behind_does_not_drift_on() -> void:
 
 # 1b. A fast mech told to go to a point just to its side does not snap sideways.
 func test_redirect_sideways_does_not_snap() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var d := F.mech_def()
-	d["max_speed"] = 20.0
+	d["top_speed"] = 20.0
 	var u := b.add_unit(d, 1, Vector2.ZERO, 0.0)
 	b.order_move(u, Vector2(0, -5000))
 	b.run(6.0)
@@ -44,14 +44,16 @@ func test_redirect_sideways_does_not_snap() -> void:
 			arrived_step = i
 	check(arrived_step > 0, "arrives eventually")
 	check(u.position.distance_to(goal) <= Battle.ARRIVE_RADIUS, "at goal")
-	# It had to turn about 90 degrees at 90 deg/s before walking.
-	check(arrived_step >= 20, "arrival waited for the turn, step %d" % arrived_step)
+	# It had to turn in place to within 45 degrees (15 steps at 90 deg/s)
+	# before walking. Acceleration now scales with top speed (20 m/s here).
+	check(arrived_step >= 15, "arrival waited for the turn, step %d" % arrived_step)
 
 # 2. Zero structure in the definition means the part starts destroyed.
 func test_zero_structure_parts_start_destroyed() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var d := F.mech_def()
-	d["structure"] = {"head": 3, "torso": 20, "arm_left": 0, "arm_right": 8, "leg_left": 0, "leg_right": 0}
+	for loc in ["arm_left", "leg_left", "leg_right"]:
+		d["locations"][loc]["structure"] = 0
 	var u := b.add_unit(d, 1, Vector2.ZERO)
 	check(u.is_part_destroyed("arm_left"), "arm starts destroyed")
 	check(u.is_weapon_disabled(0) and u.is_weapon_disabled(1), "arm weapons disabled")
@@ -61,7 +63,7 @@ func test_zero_structure_parts_start_destroyed() -> void:
 	b.run(2.0)
 	check_eq(u.position, Vector2.ZERO, "does not move")
 	check(not u.destroyed, "alive with head and torso")
-	d["structure"]["head"] = 0
+	d["locations"]["head"]["structure"] = 0
 	var v := b.add_unit(d, 1, Vector2(20, 0))
 	check(v.destroyed, "zero head structure: destroyed")
 	var types := b.events.filter(func(e): return e["unit"] == v.id).map(func(e): return e["type"])
@@ -69,10 +71,10 @@ func test_zero_structure_parts_start_destroyed() -> void:
 
 # 3. Units from another battle are ignored, not aliased by id.
 func test_foreign_units_are_ignored() -> void:
-	var other := Battle.new(1)
+	var other := F.battle(1)
 	other.add_unit(F.mech_def(), 1, Vector2.ZERO)
 	var foreign := other.add_unit(F.mech_def(), 2, Vector2(-100, 0))  # id 1
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var a := b.add_unit(F.mech_def(), 1, Vector2.ZERO, 0.0)
 	var local := b.add_unit(F.mech_def(), 2, Vector2(100, 0))           # id 1
 	check(not b.owns(foreign) and b.owns(local), "owns()")
@@ -90,9 +92,9 @@ func test_foreign_units_are_ignored() -> void:
 
 # 5. An attacker closes to its engage range even when it is under the move arrival radius.
 func test_attack_closes_inside_arrive_radius() -> void:
-	var b := Battle.new(1)
+	var b := F.battle(1)
 	var d := F.mech_def()
-	d["engage_range"] = 0.25
+	d["weapon_mounts"] = [{"weapon_id": "touch", "location": "torso"}]  # engage range 0.25 m
 	var a := b.add_unit(d, 1, Vector2.ZERO, 0.0)
 	var t := b.add_unit(F.mech_def(), 2, Vector2(0, -0.4))  # straight ahead
 	b.order_attack(a, t)
@@ -102,19 +104,19 @@ func test_attack_closes_inside_arrive_radius() -> void:
 	check(dist > 0.2, "did not overshoot, %f" % dist)
 	check(_moved_events(b, a.id).size() > 0, "moved")
 	check_eq(a.order, SimUnit.Order.ATTACK, "still attacking")
-	var n := b.events.size()
+	var n := _moved_events(b, a.id).size()
 	b.run(2.0)
-	check_eq(b.events.size(), n, "holds still once in range")
+	check_eq(_moved_events(b, a.id).size(), n, "holds still once in range")
 
 # 6. Clock and movement advance by the same dt.
 func test_clock_matches_dt() -> void:
-	var b1 := Battle.new(1)
+	var b1 := F.battle(1)
 	var u1 := b1.add_unit(F.mech_def(), 1, Vector2.ZERO)
 	b1.order_move(u1, Vector2(0, -1000))
 	for i in 60:
 		b1.step(1.0 / 60.0)
 	check(absf(b1.time() - 1.0) < 1e-9, "60 steps of 1/60 = 1 s, got %f" % b1.time())
-	var b2 := Battle.new(1)
+	var b2 := F.battle(1)
 	var u2 := b2.add_unit(F.mech_def(), 1, Vector2.ZERO)
 	b2.order_move(u2, Vector2(0, -1000))
 	b2.run(1.0)
