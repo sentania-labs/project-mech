@@ -21,7 +21,8 @@ for e in b.take_events(): ...          # read and clear
 ```
 
 - 30 steps per second (`Battle.STEPS_PER_SECOND`). Call `step()` with the
-  default `Battle.DT`. `run(seconds)` is a test helper.
+  default `Battle.DT`. `run(seconds)` is a test helper. `time()` is the sum
+  of every `dt` passed to `step()`, so clock and movement always agree.
 - Deterministic: no wall clock, randomness only from `battle.rng`
   (seeded in the constructor). Same seed, definitions, orders and
   `apply_hit` calls in the same steps give the same event list.
@@ -31,6 +32,9 @@ for e in b.take_events(): ...          # read and clear
 - Heading: radians, the same sense as `Node3D.rotation.y` (0 faces -Z,
   +PI/2 faces -X), so display code can set `rotation.y = unit.heading`.
 - Units get ids `0, 1, 2...` in the order added; `battle.get_unit(id)`.
+- Every order and damage call ignores a unit that is not in this battle
+  (`battle.owns(u)` is false), so a stale unit from another battle cannot
+  alias a local id.
 
 ## Unit definition keys
 
@@ -48,16 +52,20 @@ brackets):
 | `weapons` | Array of Dictionary | each must have `location` (one of the six; default `torso`); other keys are kept untouched for the weapons task |
 
 Locations: `head`, `torso`, `arm_left`, `arm_right`, `leg_left`, `leg_right`.
+A location given 0 structure starts destroyed (`add_unit` emits its
+`part_destroyed`, and `unit_immobilized` / `unit_destroyed` if that follows).
 Any other keys (`id`, names, ...) are ignored and kept in `unit.definition`.
 
 ## Movement
 
 - Orders: move to a point, attack a unit, stop. A move order turns into a
   stop when the unit arrives (within 0.5 m). An attack order walks toward
-  the target until within `engage_range`, then stands facing it; it becomes
-  a stop when the target is destroyed.
+  the target until within `engage_range` (any value, even under 0.5 m),
+  then stands facing it; it becomes a stop when the target is destroyed.
 - Mechs turn at `turn_rate` and move only along their heading (no strafe,
-  no reversing). More than 45° off course they turn in place.
+  no reversing, no snapping to the goal). More than 45° off course they
+  stop dead and turn in place. A step never carries a unit past the closest
+  point to its goal along its heading (or inside its engage range).
 - Speed = top speed x leg factor x terrain factor x cos(heading error).
   - Legs: one gone = 0.2 of top speed and half turn rate; both gone = no
     movement and no turning.
@@ -88,8 +96,10 @@ location rolled, or `""` if the target was already destroyed.
 2. Location rolled from the arc's row in `HitTable.TABLE` with `battle.rng`.
    Front hits spread over arms and head; rear hits mostly torso and legs;
    side hits favour that side's arm and leg.
-3. Armour absorbs first, then structure. Damage to a destroyed arm or leg,
-   and damage left over after a limb is destroyed, goes to the torso.
+3. Armour absorbs first, then structure, on that one location. Damage
+   beyond what the location can take is lost (reported as `excess`); the
+   hit that destroys a limb does not carry into the torso. A later hit on
+   an already destroyed arm or leg lands on the torso instead.
 4. Arm at zero structure: gone, its weapons disabled
    (`unit.is_weapon_disabled(i)`, `unit.active_weapons()`,
    `unit.weapons_at[location]`). Leg at zero: crawl. Both legs: immobile.
@@ -109,12 +119,12 @@ steps carry the last step's number).
 |---|---|
 | `unit_moved` | `unit`, `x`, `z`, `heading`, `speed` (every step the unit moves) |
 | `unit_arrived` | `unit`, `x`, `z` |
-| `hit` | `unit`, `location` (where damage went), `aimed` (where it was rolled), `arc`, `source`, `damage`, `armour_damage`, `structure_damage`, `armour_left`, `structure_left` |
+| `hit` | `unit`, `location` (where damage went), `aimed` (where it was rolled), `arc`, `source`, `damage` (taken), `armour_damage`, `structure_damage`, `excess` (lost), `armour_left`, `structure_left` |
 | `part_destroyed` | `unit`, `location`, `weapons_lost` (weapon indices) |
 | `unit_immobilized` | `unit` (second leg gone) |
 | `unit_destroyed` | `unit`, `cause` (`head` or `torso`) |
 
-A hit that spills into the torso produces two `hit` events.
+Every hit produces exactly one `hit` event.
 
 ## Looking at a fight
 

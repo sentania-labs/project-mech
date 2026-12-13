@@ -34,13 +34,20 @@ func test_arm_lost_disables_its_weapons() -> void:
 	check(not u.destroyed, "unit survives an arm")
 	check(_has_event(b, "part_destroyed", "location", "arm_left"), "part_destroyed event")
 
-func test_damage_to_lost_limb_goes_to_torso() -> void:
+func test_limb_overflow_is_lost_later_hits_go_to_torso() -> void:
 	var b := _battle()
 	var u := b.add_unit(F.mech_def(), 1, Vector2.ZERO)
-	b.damage_location(u, "arm_left", 25.0)  # 12 + 8 = 20, 5 spills over
-	check_eq(u.armour["torso"], 25.0, "overflow to torso")
+	b.damage_location(u, "arm_left", 25.0)  # 12 + 8 = 20 destroys it, 5 is lost
+	check(u.is_part_destroyed("arm_left"), "arm destroyed")
+	check_eq(u.armour["torso"], 30.0, "destroying hit does not carry into torso")
+	check_eq(b.events[0]["excess"], 5.0, "excess reported")
 	b.damage_location(u, "arm_left", 4.0)
-	check_eq(u.armour["torso"], 21.0, "hit on lost arm lands on torso")
+	check_eq(u.armour["torso"], 26.0, "later hit on lost arm lands on torso")
+	check_eq(b.events[-1]["location"], "torso", "event location torso")
+	check_eq(b.events[-1]["aimed"], "arm_left", "event aimed arm_left")
+	var v := b.add_unit(F.mech_def(), 1, Vector2(10, 0))
+	b.damage_location(v, "arm_left", 1000.0)
+	check(not v.destroyed, "one huge arm hit does not kill the mech")
 
 func test_torso_destroyed_ends_unit() -> void:
 	var b := _battle()

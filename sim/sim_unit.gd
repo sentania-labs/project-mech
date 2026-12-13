@@ -73,6 +73,12 @@ func _init(def: Dictionary, unit_side: int, pos: Vector2, facing: float) -> void
 		max_armour[loc] = armour[loc]
 		max_structure[loc] = structure[loc]
 		weapons_at[loc] = []
+		# A location defined with no structure starts destroyed.
+		if structure[loc] <= 0.0:
+			structure[loc] = 0.0
+			destroyed_parts[loc] = true
+			if loc == "head" or loc == "torso":
+				destroyed = true
 	for w in def.get("weapons", []):
 		var wd: Dictionary = (w as Dictionary).duplicate(true)
 		var loc := String(wd.get("location", "torso"))

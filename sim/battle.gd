@@ -11,6 +11,8 @@ const DT := 1.0 / STEPS_PER_SECOND
 const ARRIVE_RADIUS := 0.5
 ## Turn in place (no forward motion) while facing more than this far off course.
 const TURN_IN_PLACE_ANGLE := deg_to_rad(45.0)
+## An attacker within engage_range plus this (m) holds position.
+const ENGAGE_TOLERANCE := 0.001
 
 ## Terrain speed rules. Speed factor = slope factor * water factor.
 ## Slope: 1 at level, falling linearly to SLOPE_MIN_FACTOR at SLOPE_LIMIT degrees.
@@ -25,6 +27,8 @@ var ground: Object
 var units: Array[SimUnit] = []
 ## Steps taken so far. Events carry the step they happened on.
 var step_count := 0
+## Simulated seconds so far: the sum of every dt passed to step().
+var elapsed := 0.0
 ## What happened, oldest first. Display code reads it, then calls take_events()
 ## or clear_events(). Each event is a Dictionary with at least "type" and "step".
 var events: Array[Dictionary] = []
@@ -41,7 +45,22 @@ func add_unit(definition: Dictionary, side: int, pos: Vector2, facing: float = 0
 	u.id = units.size()
 	u.height = ground.height_at(pos.x, pos.y)
 	units.append(u)
+	# Parts the definition gives no structure start destroyed; say so.
+	for loc in SimUnit.LOCATIONS:
+		if u.is_part_destroyed(loc):
+			_emit({"type": "part_destroyed", "unit": u.id, "location": loc,
+				"weapons_lost": (u.weapons_at[loc] as Array).duplicate()})
+	if u.legs_lost() == 2:
+		_emit({"type": "unit_immobilized", "unit": u.id})
+	if u.destroyed:
+		_emit({"type": "unit_destroyed", "unit": u.id,
+			"cause": "head" if u.is_part_destroyed("head") else "torso"})
 	return u
+
+## True if `u` was added to this battle. Units from another battle are ignored
+## by every order and damage call (their ids would alias ours).
+func owns(u: SimUnit) -> bool:
+	return u != null and u.id >= 0 and u.id < units.size() and units[u.id] == u
 
 func get_unit(unit_id: int) -> SimUnit:
 	if unit_id < 0 or unit_id >= units.size():
@@ -49,25 +68,27 @@ func get_unit(unit_id: int) -> SimUnit:
 	return units[unit_id]
 
 func time() -> float:
-	return step_count * DT
+	return elapsed
 
 
 # --- orders -------------------------------------------------------------
 
 func order_move(u: SimUnit, point: Vector2) -> void:
-	if u.destroyed:
+	if not owns(u) or u.destroyed:
 		return
 	u.order = SimUnit.Order.MOVE
 	u.order_point = point
 	u.order_target = -1
 
 func order_attack(u: SimUnit, target: SimUnit) -> void:
-	if u.destroyed or target == null or target.destroyed or target == u:
+	if not owns(u) or not owns(target) or u.destroyed or target.destroyed or target == u:
 		return
 	u.order = SimUnit.Order.ATTACK
 	u.order_target = target.id
 
 func order_stop(u: SimUnit) -> void:
+	if not owns(u):
+		return
 	u.order = SimUnit.Order.STOP
 	u.order_target = -1
 
@@ -78,6 +99,7 @@ func order_stop(u: SimUnit) -> void:
 ## game runs at STEPS_PER_SECOND and determinism assumes the same dt sequence.
 func step(dt: float = DT) -> void:
 	step_count += 1
+	elapsed += dt
 	for u in units:
 		if not u.destroyed:
 			_move_unit(u, dt)
@@ -108,6 +130,9 @@ func terrain_factor(p: Vector2) -> float:
 func _move_unit(u: SimUnit, dt: float) -> void:
 	var goal := Vector2.ZERO
 	var has_goal := false
+	# Distance short of the goal at which to stop: 0 for a move (it arrives
+	# within ARRIVE_RADIUS), engage_range for an attack.
+	var stop_short := 0.0
 	var face := false
 	var face_heading := u.heading
 	match u.order:
@@ -123,20 +148,21 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 				if to_t.length_squared() > 1e-8:
 					face = true
 					face_heading = SimUnit.heading_toward(to_t)
-				if to_t.length() > u.engage_range:
+				if to_t.length() > u.engage_range + ENGAGE_TOLERANCE:
 					goal = t.position
 					has_goal = true
+					stop_short = u.engage_range
 
-	var dist := 0.0
+	var remaining := 0.0
 	var target_speed := 0.0
 	var diff := 0.0
 	if has_goal:
 		var to_goal := goal - u.position
-		dist = to_goal.length()
-		if dist <= ARRIVE_RADIUS:
+		remaining = to_goal.length() - stop_short
+		if u.order == SimUnit.Order.MOVE and to_goal.length() <= ARRIVE_RADIUS:
 			_arrive(u)
 			has_goal = false
-		else:
+		elif to_goal.length_squared() > 1e-8:
 			face = true
 			face_heading = SimUnit.heading_toward(to_goal)
 
@@ -146,29 +172,36 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 		u.heading = wrapf(u.heading + clampf(diff, -max_turn, max_turn), -PI, PI)
 		diff = wrapf(face_heading - u.heading, -PI, PI)
 
-	if has_goal and u.can_move() and absf(diff) <= TURN_IN_PLACE_ANGLE:
-		target_speed = u.mobility_speed() * terrain_factor(u.position) * cos(diff)
-		# Ease in so we stop on the point instead of overshooting.
-		target_speed = minf(target_speed, sqrt(2.0 * u.acceleration * maxf(dist - ARRIVE_RADIUS * 0.5, 0.0)) + 0.01)
-	if not u.can_move():
+	if not u.can_move() or (face and absf(diff) > TURN_IN_PLACE_ANGLE):
+		# Turning in place: the mech plants its feet and does not drift on.
 		u.speed = 0.0
-	elif u.speed < target_speed:
+		return
+
+	if has_goal:
+		target_speed = u.mobility_speed() * terrain_factor(u.position) * cos(diff)
+		# Ease in so we stop at the goal instead of overshooting.
+		target_speed = minf(target_speed, sqrt(2.0 * u.acceleration * maxf(remaining, 0.0)) + 0.01)
+	if u.speed < target_speed:
 		u.speed = minf(u.speed + u.acceleration * dt, target_speed)
 	else:
 		# Mechs stop quickly: braking is twice as strong as accelerating.
 		u.speed = maxf(u.speed - 2.0 * u.acceleration * dt, target_speed)
 
-	if u.speed > 0.0:
-		var travel := u.speed * dt
-		if has_goal and travel >= dist and u.order == SimUnit.Order.MOVE:
-			u.position = goal
-		else:
-			u.position += u.forward() * travel
+	var travel := u.speed * dt
+	if has_goal:
+		# Never pass the goal: no farther than the closest point along the heading
+		# (move) or than the engage range (attack). Always along the heading.
+		var along := (goal - u.position).dot(u.forward()) - stop_short
+		travel = clampf(travel, 0.0, maxf(along, 0.0))
+	if travel > 0.0:
+		u.position += u.forward() * travel
 		u.height = float(ground.height_at(u.position.x, u.position.y))
 		_emit({"type": "unit_moved", "unit": u.id, "x": u.position.x, "z": u.position.y,
 			"heading": u.heading, "speed": u.speed})
-		if has_goal and u.order == SimUnit.Order.MOVE and u.position.distance_to(goal) <= ARRIVE_RADIUS:
-			_arrive(u)
+	elif has_goal:
+		u.speed = 0.0
+	if has_goal and u.order == SimUnit.Order.MOVE and u.position.distance_to(goal) <= ARRIVE_RADIUS:
+		_arrive(u)
 
 func _arrive(u: SimUnit) -> void:
 	if u.order != SimUnit.Order.MOVE:
@@ -185,7 +218,7 @@ func _arrive(u: SimUnit) -> void:
 ## `source_id` (optional) is the firing unit's id, copied into the events.
 ## Returns the location rolled, or "" if the target was already destroyed.
 func apply_hit(target: SimUnit, damage: float, from_position, source_id: int = -1) -> String:
-	if target == null or target.destroyed or damage <= 0.0:
+	if not owns(target) or target.destroyed or damage <= 0.0:
 		return ""
 	var from_xz: Vector2 = from_position if from_position is Vector2 else Vector2(from_position.x, from_position.z)
 	var arc := HitTable.arc_for(target.position, target.heading, from_xz)
@@ -193,32 +226,26 @@ func apply_hit(target: SimUnit, damage: float, from_position, source_id: int = -
 	damage_location(target, loc, damage, arc, source_id)
 	return loc
 
-## Put `damage` on one location. Armour first, then structure. Damage to a
-## destroyed limb, and damage left over after a limb is destroyed, goes to
-## the torso. Emits a "hit" event per location that took damage.
+## Put `damage` on one location. Armour first, then structure. A hit on an
+## already destroyed arm or leg lands on the torso instead. Damage beyond what
+## the location can take (the hit that destroys it) is lost, not carried on.
+## Emits one "hit" event. Ignores units not in this battle.
 func damage_location(target: SimUnit, loc: String, damage: float, arc: String = "", source_id: int = -1) -> void:
-	var remaining := damage
+	if not owns(target) or target.destroyed or damage <= 0.0 or loc not in SimUnit.LOCATIONS:
+		return
 	var aimed := loc
-	while remaining > 0.0 and not target.destroyed:
-		if target.is_part_destroyed(loc):
-			if loc in SimUnit.ARMS or loc in SimUnit.LEGS:
-				loc = "torso"
-				continue
-			return
-		var to_armour := minf(remaining, target.armour[loc])
-		target.armour[loc] -= to_armour
-		remaining -= to_armour
-		var to_structure := minf(remaining, target.structure[loc])
-		target.structure[loc] -= to_structure
-		remaining -= to_structure
-		_emit({"type": "hit", "unit": target.id, "location": loc, "aimed": aimed, "arc": arc, "source": source_id,
-			"damage": to_armour + to_structure, "armour_damage": to_armour,
-			"structure_damage": to_structure, "armour_left": target.armour[loc],
-			"structure_left": target.structure[loc]})
-		if target.structure[loc] <= 0.0:
-			_destroy_part(target, loc)
-		if loc == "torso" or loc == "head":
-			return
+	if target.is_part_destroyed(loc):
+		loc = "torso"
+	var to_armour := minf(damage, target.armour[loc])
+	target.armour[loc] -= to_armour
+	var to_structure := minf(damage - to_armour, target.structure[loc])
+	target.structure[loc] -= to_structure
+	_emit({"type": "hit", "unit": target.id, "location": loc, "aimed": aimed, "arc": arc, "source": source_id,
+		"damage": to_armour + to_structure, "armour_damage": to_armour,
+		"structure_damage": to_structure, "excess": damage - to_armour - to_structure,
+		"armour_left": target.armour[loc], "structure_left": target.structure[loc]})
+	if target.structure[loc] <= 0.0:
+		_destroy_part(target, loc)
 
 func _destroy_part(u: SimUnit, loc: String) -> void:
 	u.destroyed_parts[loc] = true
