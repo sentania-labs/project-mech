@@ -7,27 +7,29 @@ const LOCATIONS := ["head", "torso", "arm_left", "arm_right", "leg_left", "leg_r
 
 static func load_all(data_dir: String = "res://data") -> Dictionary:
 	var errors: Array[String] = []
-	var weapons := _load_folder(data_dir.path_join("weapons"), _validate_weapon, errors)
+	var weapon_folder := _load_folder(data_dir.path_join("weapons"), _validate_weapon, errors)
 	var units_dir := data_dir.path_join("units")
-	var units := _load_folder(units_dir, _validate_unit, errors)
+	var units: Dictionary = _load_folder(units_dir, _validate_unit, errors).definitions
 	for unit_id in units:
-		_validate_mounted_weapons(units[unit_id], weapons, units_dir.path_join(unit_id + ".json"), errors)
+		_validate_mounted_weapons(units[unit_id], weapon_folder, units_dir.path_join(unit_id + ".json"), errors)
 	if not errors.is_empty():
 		return {"weapons": {}, "units": {}, "errors": errors}
-	return {"weapons": weapons, "units": units, "errors": errors}
+	return {"weapons": weapon_folder.definitions, "units": units, "errors": errors}
 
 
 static func _load_folder(path: String, validate: Callable, errors: Array[String]) -> Dictionary:
+	var definitions := {}
+	var file_ids := {}
+	var result := {"definitions": definitions, "file_ids": file_ids}
 	var directory := DirAccess.open(path)
 	if directory == null:
 		_error(errors, path, "$", error_string(DirAccess.get_open_error()))
-		return {}
-	var definitions := {}
-	var found_json := false
+		return result
 	for filename in directory.get_files():
 		if filename.get_extension() != "json":
 			continue
-		found_json = true
+		var file_id := filename.get_basename()
+		file_ids[file_id] = true
 		var file_path := path.path_join(filename)
 		var error_count := errors.size()
 		var definition := _read_object(file_path, errors)
@@ -35,15 +37,15 @@ static func _load_folder(path: String, validate: Callable, errors: Array[String]
 			continue
 		var id: Variant = definition.get("id")
 		if not (id is String and id.is_valid_identifier() and id == id.to_lower()
-				and id == filename.get_basename()):
+				and id == file_id):
 			_error(errors, file_path, "id", "expected a lowercase identifier matching the filename")
 		_check_string(definition.get("display_name"), file_path, "display_name", errors)
 		validate.call(definition, file_path, errors)
 		if errors.size() == error_count:
 			definitions[id] = definition
-	if not found_json:
+	if file_ids.is_empty():
 		_error(errors, path, "$", "expected at least one .json file")
-	return definitions
+	return result
 
 
 static func _read_object(path: String, errors: Array[String]) -> Dictionary:
@@ -126,15 +128,16 @@ static func _validate_mounts(mounts: Variant, path: String, errors: Array[String
 			_error(errors, path, field + ".location", "expected one of the six damage locations")
 
 
-static func _validate_mounted_weapons(unit: Dictionary, weapons: Dictionary, path: String,
+static func _validate_mounted_weapons(unit: Dictionary, weapon_folder: Dictionary, path: String,
 		errors: Array[String]) -> void:
 	for index in unit.weapon_mounts.size():
 		var weapon_id: String = unit.weapon_mounts[index].weapon_id
 		var field := "weapon_mounts[%d].weapon_id" % index
-		if not weapons.has(weapon_id):
-			_error(errors, path, field, "unknown weapon '%s'" % weapon_id)
+		if not weapon_folder.definitions.has(weapon_id):
+			if not weapon_folder.file_ids.has(weapon_id):
+				_error(errors, path, field, "unknown weapon '%s'" % weapon_id)
 			continue
-		var weapon: Dictionary = weapons[weapon_id]
+		var weapon: Dictionary = weapon_folder.definitions[weapon_id]
 		if not is_finite(unit.heat_capacity + weapon.heat_per_shot * weapon.shots_per_salvo):
 			_error(errors, path, field, "heat capacity plus salvo heat must be finite")
 

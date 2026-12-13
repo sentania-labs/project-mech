@@ -15,5 +15,10 @@
     "leg_left": {"armour": 15, "structure": 10},
     "leg_right": {"armour": 15, "structure": 10}
   },
-  "weapon_mounts": [{"weapon_id": "absent_weapon", "location": "torso"}]
+  "weapon_mounts": [
+    {"weapon_id": "absent_weapon", "location": "torso"},
+    {"weapon_id": "broken", "location": "arm_left"},
+    {"weapon_id": "broken", "location": "arm_right"},
+    {"weapon_id": "malformed", "location": "torso"}
+  ]
 }

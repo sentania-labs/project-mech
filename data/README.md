@@ -40,7 +40,9 @@ Weapon numbers are finite. Damage and reload time are positive, while heat, rang
 | Heavy | Gravel Wall holds ground with a rotary cannon, missiles and reinforced armour. | Fault Strider strikes at long range and carries rockets for closer fights. |
 | Assault | Deep Kiln carries the thickest armour, a siege cannon and two missile racks. | Vault Meridian anchors the line with a high-output energy cannon and rockets. |
 
-The roster roles describe intended use. The weapon state uses range, damage, heat and reload timing.
+The roster roles describe intended use. Indirect fire is not implemented yet. The weapon state uses range, damage, heat and reload timing.
+
+Vault Meridian (`assault_02`) overheats under sustained full fire by design. Its cannon adds 44 heat and its rockets add 12 every four seconds. That averages 14 heat per second against 12 cooling per second. Starting cold and firing both mounts as soon as they reload, the ninth volley at 32 seconds raises heat to 120, above its 119 capacity. Fire resumes below 71.4 heat. In the 120-second drill at 200 metres, it delivers 21.6 DPS against a raw 24.0 DPS.
 
 ## Loading and checking
 

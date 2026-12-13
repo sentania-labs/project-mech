@@ -35,6 +35,7 @@ func test_broken_definitions_report_files_and_fields() -> void:
 		"units/broken_unit.json: weapon_mounts[0].weapon_id: unknown weapon 'absent_weapon'",
 	]:
 		check(message in diagnostics, "expected %s in %s" % [message, diagnostics])
+	check_eq(diagnostics.count("unknown weapon"), 1, "only the absent weapon produces a mount diagnostic")
 
 
 func test_class_balance() -> void:
