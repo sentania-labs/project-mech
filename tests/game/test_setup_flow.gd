@@ -56,10 +56,32 @@ func test_menu_setup_battle_summary_play_again() -> void:
 		# Review finding 4: "Play again" draws a fresh seed and keeps it,
 		# even when the draw lands on the seed just fought.
 		check(battle2.seed_value > 0, "the new battle has a seed: %d" % battle2.seed_value)
-		# Stop it before freeing: a running battle that finishes during a
-		# later test would swap the scene under that test.
+		var drawn: int = battle2.seed_value
 		battle2.runner.running = false
-		_cleanup(tree, [menu, setup, battle, summary, battle2])
+		battle2.runner.advance(BattleRunner.MAX_SECONDS)
+		await tree.process_frame
+		await tree.process_frame
+		var summary2: Node = tree.current_scene
+		check(summary2 != null and summary2.get("result") != null, "the second summary appeared")
+		if summary2 != null:
+			var buttons2: Array = summary2.find_children("*", "Button", true, false)
+			check_eq(buttons2.size(), 3, "the second summary has three buttons")
+			if buttons2.size() == 3:
+				buttons2[1].pressed.emit()  # Same battle again
+				await tree.process_frame
+				var battle3: Node = tree.current_scene
+				check(battle3 != null and battle3.get("runner") != null,
+					"same battle again started")
+				if battle3 != null and battle3.get("runner") != null:
+					# Review finding 4 (second half): it must replay the
+					# battle just fought (its drawn seed), not the setup's
+					# original 11; the shared setup kept the last draw.
+					check_eq(battle3.seed_value, drawn,
+						"same battle again replays the drawn seed %d, not the setup's" % drawn)
+					battle3.runner.running = false
+				_cleanup(tree, [menu, setup, battle, summary, battle2, summary2, battle3])
+				return
+		_cleanup(tree, [menu, setup, battle, summary, battle2, summary2])
 		return
 	_cleanup(tree, [menu, setup, battle, summary, battle2])
 

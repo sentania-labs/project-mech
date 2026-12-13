@@ -50,7 +50,16 @@ func _start_battle(seed_value: int) -> void:
 	next.player_side = setup.player_side if setup != null else 1
 	next.both_auto = setup.both_auto if setup != null else true
 	next.seed_value = seed_value
-	next.battle_setup = setup
+	# Review finding 4: the battle this summary was raised from keeps its own
+	# setup; a shared BattleSetup would have carried the drawn seed back into
+	# the next summary, so "Same battle again" replayed the last draw instead
+	# of the seed the player chose.
+	if setup != null and is_instance_valid(setup):
+		var fresh: BattleSetup = setup.duplicate()
+		fresh.seed_value = seed_value
+		next.battle_setup = fresh
+	else:
+		next.battle_setup = null
 	tree.current_scene = null
 	tree.root.add_child(next)
 	tree.current_scene = next
