@@ -1,0 +1,19 @@
+{
+  "id": "broken_unit",
+  "display_name": "Broken Unit Fixture",
+  "class": "light",
+  "mass": 25,
+  "top_speed": 20,
+  "turn_rate": 2,
+  "heat_capacity": 20,
+  "cooling_per_second": 3,
+  "locations": {
+    "head": {"armour": 8, "structure": 5},
+    "torso": {"armour": 26, "structure": 18},
+    "arm_left": {"armour": 10, "structure": 7},
+    "arm_right": {"armour": 10, "structure": 7},
+    "leg_left": {"armour": 15, "structure": 10},
+    "leg_right": {"armour": 15, "structure": 10}
+  },
+  "weapon_mounts": [{"weapon_id": "absent_weapon", "location": "torso"}]
+}

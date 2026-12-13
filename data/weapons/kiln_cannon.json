@@ -1,0 +1,13 @@
+{
+  "id": "kiln_cannon",
+  "display_name": "Kiln Cannon",
+  "kind": "ballistic",
+  "damage": 64,
+  "heat_per_shot": 22,
+  "reload_time": 4,
+  "min_range": 110,
+  "optimal_range": 620,
+  "max_range": 950,
+  "projectile_speed": 780,
+  "shots_per_salvo": 1
+}

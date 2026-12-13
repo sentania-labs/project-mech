@@ -1,0 +1,46 @@
+{
+  "id": "medium_01",
+  "display_name": "Span Bastion",
+  "class": "medium",
+  "mass": 47,
+  "top_speed": 16,
+  "turn_rate": 1.65,
+  "heat_capacity": 49,
+  "cooling_per_second": 6,
+  "locations": {
+    "head": {
+      "armour": 13,
+      "structure": 8
+    },
+    "torso": {
+      "armour": 54,
+      "structure": 33
+    },
+    "arm_left": {
+      "armour": 20,
+      "structure": 13
+    },
+    "arm_right": {
+      "armour": 20,
+      "structure": 13
+    },
+    "leg_left": {
+      "armour": 28,
+      "structure": 17
+    },
+    "leg_right": {
+      "armour": 28,
+      "structure": 17
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "span_autocannon",
+      "location": "arm_right"
+    },
+    {
+      "weapon_id": "arch_missile",
+      "location": "torso"
+    }
+  ]
+}

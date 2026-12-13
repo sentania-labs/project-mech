@@ -1,0 +1,50 @@
+{
+  "id": "assault_01",
+  "display_name": "Deep Kiln",
+  "class": "assault",
+  "mass": 99,
+  "top_speed": 6,
+  "turn_rate": 0.65,
+  "heat_capacity": 107,
+  "cooling_per_second": 10,
+  "locations": {
+    "head": {
+      "armour": 29,
+      "structure": 18
+    },
+    "torso": {
+      "armour": 146,
+      "structure": 89
+    },
+    "arm_left": {
+      "armour": 49,
+      "structure": 32
+    },
+    "arm_right": {
+      "armour": 49,
+      "structure": 32
+    },
+    "leg_left": {
+      "armour": 73,
+      "structure": 45
+    },
+    "leg_right": {
+      "armour": 73,
+      "structure": 45
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "kiln_cannon",
+      "location": "arm_right"
+    },
+    {
+      "weapon_id": "arch_missile",
+      "location": "torso"
+    },
+    {
+      "weapon_id": "arch_missile",
+      "location": "arm_left"
+    }
+  ]
+}
