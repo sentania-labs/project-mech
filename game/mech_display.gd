@@ -374,12 +374,12 @@ func sync_damage(u: SimUnit) -> void:
 			if not lost_locations.has(loc):
 				# A hidden enemy keeps its parts on: detaching one would
 				# show where it is. It comes off when the unit is spotted.
-				if hidden and not u.destroyed:
+				if hidden:
 					continue
 				lose_location(loc)
 		elif u.armour[loc] <= 0.0 and not scorched_locations.has(loc):
 			scorch_location(loc)
-	if u.destroyed and not collapsed:
+	if u.destroyed and not collapsed and not hidden:
 		collapse()
 
 
