@@ -10,6 +10,10 @@ extends Node3D
 ## opposite leg, and in the run the shoulders counter-rotate against the
 ## hips. Anything that aims the torso or an arm says so (set_torso_aiming,
 ## set_arm_aiming) and that part blends back to straight ahead and holds.
+## A weapon that fires calls aim_now: the firing part is brought to bear at
+## once and held, so a shot never leaves a swinging gun. An arm that carries
+## a weapon swings less (set_arm_swing_scale). Long frames are safe: the body
+## springs sub-step, and a non-finite pose is never written.
 ##
 ## Feet: each foot is planted along the direction of travel. A model whose
 ## rest pose turns a foot in or out (measured from the sole, foot_rest_yaw)
