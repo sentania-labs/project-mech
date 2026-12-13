@@ -30,7 +30,7 @@ static func make(seed_value: int) -> Battle:
 	return b
 
 
-## Run `b` to a result. `on_events` (optional) gets each step's events.
+## Run `b` to a result: a side is gone and no shot is still in flight. `on_events` (optional) gets each step's events.
 ## Returns {winner: 1, 2 or 0 for a draw, time, reason, steps}.
 static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: float = MAX_SECONDS) -> Dictionary:
 	var limit := int(max_seconds * Battle.STEPS_PER_SECOND)
@@ -44,9 +44,10 @@ static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: floa
 			on_events.call(events)
 		var one := alive(b, 1)
 		var two := alive(b, 2)
-		if one == 0 or two == 0:
+		# Not over while shots are in flight: a dead unit's last salvo still lands.
+		if (one == 0 or two == 0) and b.shots.is_empty():
 			return {"winner": 0 if one == two else (1 if two == 0 else 2), "time": b.time(),
-				"reason": "side destroyed", "steps": b.step_count}
+				"reason": "both sides destroyed" if one == two else "side destroyed", "steps": b.step_count}
 		if not armed(b, 1) and not armed(b, 2):
 			return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
 		if b.step_count >= limit:

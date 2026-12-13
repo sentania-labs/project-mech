@@ -8,7 +8,7 @@ code reads this state and the event list; it never writes them.
 | `battle.gd` | `Battle` | units, orders, fixed step, firing, shots in flight, `apply_hit`, events, seeded generator |
 | `sim_unit.gd` | `SimUnit` | one mech's state: position, heading, speed, armour, structure, mounts, weapon and heat state, engage range |
 | `accuracy.gd` | `Accuracy` | chance to hit; every accuracy number is here |
-| `auto_orders.gd` | `AutoOrders` | tests and demos only: each unit attacks the nearest living enemy |
+| `auto_orders.gd` | `AutoOrders` | tests and demos only: each unit attacks the nearest living enemy, switching when another is strictly nearer |
 | `ground.gd` | `Ground` | ground interface, flat and dry by default |
 | `hit_table.gd` | `HitTable` | shot arc and hit location table |
 | `weapons/weapon_state.gd` | | one unit's reload timers and heat (see `weapons/README.md`) |
@@ -25,7 +25,8 @@ for e in b.take_events(): ...          # read and clear
 ```
 
 `tools/fight.sh [seed]` fights the eight real units with `AutoOrders` and
-prints the log; `tools/skirmish.gd` holds that setup for tests.
+prints the log. The fight ends when a side is gone and no shot is still in
+flight (both gone is a draw). `tools/skirmish.gd` holds that setup for tests.
 
 - 30 steps per second (`Battle.STEPS_PER_SECOND`). Call `step()` with the
   default `Battle.DT`. `run(seconds)` is a test helper. `time()` is the sum
@@ -79,7 +80,8 @@ unit with `push_error` and returns null.
   `Battle.FIRE_ARC` (30°) of its heading fires every mount that is working
   (its location not destroyed), ready (reloaded, unit not overheated, per
   `weapons/weapon_state.gd`) and in range (`min_range` to `max_range`,
-  inclusive). Firing happens while closing too, so longer-range weapons
+  inclusive, with the same 0.001 m slack, `Battle.ENGAGE_TOLERANCE`, that
+  lets an attacker hold just outside its engage range). Firing happens while closing too, so longer-range weapons
   open fire first.
 - Every shot of a salvo rolls its own hit from `battle.rng` when fired, with
   `Accuracy.hit_chance(weapon, distance, target speed)`. It lands

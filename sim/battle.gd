@@ -13,7 +13,9 @@ const DT := 1.0 / STEPS_PER_SECOND
 const ARRIVE_RADIUS := 0.5
 ## Turn in place (no forward motion) while facing more than this far off course.
 const TURN_IN_PLACE_ANGLE := deg_to_rad(45.0)
-## An attacker within engage_range plus this (m) holds position.
+## An attacker within engage_range plus this (m) holds position. Firing gives
+## the same slack: a target within this of a weapon's range limits counts as
+## at the limit, so an attacker held by the tolerance can always fire.
 const ENGAGE_TOLERANCE := 0.001
 
 ## Terrain speed rules. Speed factor = slope factor * water factor.
@@ -259,12 +261,13 @@ func _fire_unit(u: SimUnit) -> void:
 	if dist > 1e-4 and absf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI)) > FIRE_ARC:
 		return
 	for i in u.active_weapons():
-		if not u.weapon_state.can_fire(i, dist):
-			continue
 		var w: Dictionary = u.weapon_defs[i]
-		u.weapon_state.fire(i, dist)
+		var d := _range_for(w, dist)
+		if not u.weapon_state.can_fire(i, d):
+			continue
+		u.weapon_state.fire(i, d)
 		var n := int(w.shots_per_salvo)
-		var chance := Accuracy.hit_chance(w, dist, t.speed)
+		var chance := Accuracy.hit_chance(w, d, t.speed)
 		var travel := 0.0 if float(w.projectile_speed) <= 0.0 else dist / float(w.projectile_speed)
 		_emit({"type": "weapon_fired", "unit": u.id, "mount": i, "weapon": String(u.weapons[i].weapon_id),
 			"location": String(u.weapons[i].location), "target": t.id, "shots": n,
@@ -274,6 +277,17 @@ func _fire_unit(u: SimUnit) -> void:
 				"damage": float(w.damage), "from": u.position, "fired_at": elapsed,
 				"land_at": elapsed + travel, "hit": rng.randf() < chance})
 		_heat_events(u)
+
+## `dist` moved onto the weapon's range limits when it is within
+## ENGAGE_TOLERANCE outside them; otherwise unchanged.
+static func _range_for(w: Dictionary, dist: float) -> float:
+	var lo := float(w.min_range)
+	var hi := float(w.max_range)
+	if dist > hi and dist <= hi + ENGAGE_TOLERANCE:
+		return hi
+	if dist < lo and dist >= lo - ENGAGE_TOLERANCE:
+		return lo
+	return dist
 
 ## Land every shot due by now, in the order fired. A hit goes through
 ## apply_hit from where it was fired; a shot whose target died in flight misses.

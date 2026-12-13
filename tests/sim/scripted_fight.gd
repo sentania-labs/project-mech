@@ -30,13 +30,17 @@ static func run(seed_value: int, max_seconds: float = 120.0) -> Array:
 	var b := setup(seed_value)
 	var all: Array = []
 	var steps := int(max_seconds * Battle.STEPS_PER_SECOND)
+	# Units under attack orders; red-2 joins at 20 s. A unit only stands idle
+	# (and keeps the scripted pause) until then.
+	var fighting := {0: true, 1: true, 2: true}
 	for i in steps:
 		b.step()
 		if b.step_count == 20 * Battle.STEPS_PER_SECOND:
 			b.order_attack(b.units[3], b.units[0])
-		# Anyone left idle by a kill takes the nearest enemy.
+			fighting[3] = true
+		# A fighter left idle by its target's death takes the nearest enemy.
 		for u in b.units:
-			if not u.destroyed and u.order == SimUnit.Order.STOP:
+			if fighting.has(u.id) and not u.destroyed and u.order == SimUnit.Order.STOP:
 				var e := AutoOrders.nearest_enemy(b, u)
 				if e != null:
 					b.order_attack(u, e)

@@ -2,11 +2,8 @@ class_name AutoOrders
 extends RefCounted
 ## A simple opponent order source, for tests and demos only. Not part of the
 ## battle: call apply(battle) between steps (once a second is plenty).
-## Each living unit attacks the nearest living enemy. A unit already attacking
-## keeps its target unless another enemy is closer by more than SWITCH_MARGIN,
-## so it does not flip between two enemies at about the same distance.
-
-const SWITCH_MARGIN := 0.25
+## Each living unit attacks the nearest living enemy, switching whenever
+## another enemy is strictly nearer. On an exact tie it keeps its target.
 
 
 static func apply(b: Battle) -> void:
@@ -19,11 +16,9 @@ static func apply(b: Battle) -> void:
 				b.order_stop(u)
 			continue
 		var current := b.get_unit(u.order_target) if u.order == SimUnit.Order.ATTACK else null
-		if current != null and not current.destroyed and current != nearest:
-			var d_cur := u.position.distance_to(current.position)
-			var d_new := u.position.distance_to(nearest.position)
-			if d_new > d_cur * (1.0 - SWITCH_MARGIN):
-				continue
+		if current != null and not current.destroyed and current != nearest \
+				and u.position.distance_squared_to(current.position) <= u.position.distance_squared_to(nearest.position):
+			continue  # a tie
 		if current != nearest:
 			b.order_attack(u, nearest)
 
