@@ -1,15 +1,15 @@
 extends TestCase
-## The start screen: four buttons, and a play button swaps in a started battle.
+## The start screen has the expected buttons and can start a battle.
 
 
-func test_menu_has_four_buttons() -> void:
+func test_menu_has_expected_buttons() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var menu: Node = (load("res://scenes/main_menu.tscn") as PackedScene).instantiate()
 	tree.root.add_child(menu)
 	var texts: Array = []
 	for b in menu.find_children("*", "Button", true, false):
 		texts.append(b.text)
-	check_eq(texts, ["Play as side one", "Play as side two", "Watch automatic battle", "Quit"], "buttons")
+	check_eq(texts, ["Play as side one", "Play as side two", "Watch automatic battle", "Sound", "Quit"], "buttons")
 	menu.get_parent().remove_child(menu)
 	menu.free()
 

@@ -1,15 +1,17 @@
 class_name MainMenu
 extends Control
-## scenes/main_menu.tscn: the start screen. Four buttons; the three play
+## scenes/main_menu.tscn: the start screen. The three play
 ## buttons replace this scene with scenes/battle.tscn, started with the
 ## matching options.
 
 const BATTLE_SCENE := "res://scenes/battle.tscn"
 
 var _buttons: Array[Button] = []
+var _sound_panel: AcceptDialog
 
 
 func _ready() -> void:
+	GameAudio.music.set_state("menu")
 	var bg := ColorRect.new()
 	bg.color = Color(0.09, 0.10, 0.12)
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -35,6 +37,7 @@ func _ready() -> void:
 	_add_button(box, "Play as side one", start_battle.bind(1, false))
 	_add_button(box, "Play as side two", start_battle.bind(2, false))
 	_add_button(box, "Watch automatic battle", start_battle.bind(1, true))
+	_add_button(box, "Sound", _show_sound)
 	_add_button(box, "Quit", func() -> void: get_tree().quit())
 	_buttons[0].grab_focus()
 
@@ -47,6 +50,13 @@ func _add_button(parent: Control, text: String, action: Callable) -> void:
 	b.pressed.connect(action)
 	parent.add_child(b)
 	_buttons.append(b)
+
+
+func _show_sound() -> void:
+	if _sound_panel == null:
+		_sound_panel = preload("res://audio/sound_panel.gd").new()
+		add_child(_sound_panel)
+	_sound_panel.popup_centered()
 
 
 ## Swap this scene for a fresh battle with the given options. The battle scene

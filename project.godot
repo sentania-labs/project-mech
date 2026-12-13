@@ -7,6 +7,10 @@ config/name="project-mech"
 run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
+[autoload]
+
+GameAudio="*res://audio/audio_manager.gd"
+
 [rendering]
 
 renderer/rendering_method="forward_plus"
