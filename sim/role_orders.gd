@@ -128,15 +128,35 @@ static func _squad_targets(b: Battle, side: int) -> Dictionary:
 # --- light: the scout --------------------------------------------------------
 
 static func _order_light(b: Battle, u: SimUnit, squad_targets: Dictionary, under_fire: Dictionary) -> void:
+	# A scout out of weapons (its last gun arm gone) is out of the fight
+	# whatever else it is: chasing an armed attacker is a fight it cannot
+	# stall, so it withdraws first, before any other branch.
+	if u.active_weapons().is_empty():
+		var foe0 := nearest_enemy(b, u)
+		var home0: Variant = squad_centre(b, u)
+		if home0 != null:
+			if u.position.distance_to(home0) > Battle.ARRIVE_RADIUS:
+				b.order_move(u, home0)
+			elif u.order != SimUnit.Order.STOP:
+				b.order_stop(u)
+			return
+		if foe0 != null:
+			# Alone and disarmed: keep its distance for good. Once away,
+			# stay away; pacing back and forth within stand-down range
+			# would let a chasing enemy eventually catch it.
+			var away := u.position.distance_to(foe0.position) > LIGHT_STAND_DOWN
+			if not away:
+				b.order_move(u, u.position + (u.position - foe0.position).normalized() * LIGHT_STAND_DOWN)
+			return
 	if crippled(u):
 		# Lost a leg or most of its armour: pull back toward the squad and
 		# heal, while the squad is out of danger. The scout does not stand
 		# and trade: it keeps firing at whatever is closest as it withdraws,
 		# and fights from where it stands when cornered or already there.
-		# A scout out of weapons (its last gun arm gone) does not stand in
-		# the open at all: it withdraws to the squad whatever the danger,
-		# and when the squad itself is gone, it keeps its distance from the
-		# enemy instead of sitting beside it.
+		# A scout out of weapons does not stand in the open at all: it
+		# withdraws to the squad whatever the danger, and when the squad
+		# itself is gone, it keeps its distance from the enemy instead of
+		# sitting beside it.
 		var foe := nearest_enemy(b, u)
 		var home: Variant = squad_centre(b, u)
 		if u.active_weapons().is_empty():
@@ -506,6 +526,9 @@ static func _pick_assault_target(b: Battle, u: SimUnit, squad_targets: Dictionar
 		var d := u.position.distance_to(e.position)
 		if d > ASSAULT_ENGAGE_RADIUS:
 			continue  # advances on the objective instead of shooting at distance
+		if e.active_weapons().is_empty():
+			continue  # disarmed: cannot answer, and standing on one to
+			# shoot nothing would stall the fight to the time limit
 		var score := -d * d
 		if _class_of(e) == "light":
 			# Does not chase lights across the field, but a light at its
