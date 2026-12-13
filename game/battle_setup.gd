@@ -23,6 +23,11 @@ var _data: Dictionary = {}
 signal setup_confirmed()
 signal setup_cancelled()
 
+## Guards against confirming or cancelling twice: the Start button's own
+## Enter, the seed field's text_submitted and the unhandled-key fallback can
+## all fire for one key press.
+var _done := false
+
 
 func _ready() -> void:
 	set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -314,11 +319,17 @@ static func parse_seed(text: String) -> int:
 
 
 func _start() -> void:
+	if _done:
+		return
+	_done = true
 	seed_value = parse_seed(_seed_field.text)
 	setup_confirmed.emit.call_deferred()
 
 
 func _go_back() -> void:
+	if _done:
+		return
+	_done = true
 	setup_cancelled.emit.call_deferred()
 
 

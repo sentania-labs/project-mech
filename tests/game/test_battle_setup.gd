@@ -180,3 +180,46 @@ func test_menu_start_battle_carries_seed() -> void:
 	_free(battle)
 	_free(menu)
 	tree.current_scene = null
+
+
+## Review finding 1: Enter on the focused Start button must launch ONE
+## battle. Before the fix both the button and the unhandled-key fallback
+## confirmed, leaving two battle roots and a stray input handler.
+func test_enter_on_start_launches_one_battle() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.open_setup(1)
+	await tree.process_frame
+	var setup: Node = tree.current_scene
+	check(setup != null, "setup open")
+	if setup == null:
+		_free(menu)
+		return
+	var start: Button = setup.find_child("StartButton", true, false)
+	check(start != null, "start button")
+	start.grab_focus()
+	# One Enter, through the GUI event path (press and release, like a key).
+	var press := InputEventKey.new()
+	press.keycode = KEY_ENTER
+	press.pressed = true
+	Input.parse_input_event(press)
+	var release := InputEventKey.new()
+	release.keycode = KEY_ENTER
+	release.pressed = false
+	Input.parse_input_event(release)
+	await tree.process_frame
+	await tree.process_frame
+	var battle: Node = tree.current_scene
+	check(battle != null and battle.get("runner") != null, "one battle started")
+	# Count any other battle-like nodes left under the root: the bug left
+	# a second, still running battle behind.
+	var extra := 0
+	for c in tree.root.get_children():
+		if c is Node3D and c.get("runner") != null and c != battle:
+			extra += 1
+	check_eq(extra, 0, "no second battle root")
+	if battle != null and battle.get("runner") != null:
+		battle.runner.running = false
+	_free(battle)
+	_free(menu)
+	tree.current_scene = null
