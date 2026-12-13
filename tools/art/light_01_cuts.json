@@ -1,0 +1,230 @@
+{
+  "source": {
+    "height": 8.0,
+    "yaw": 196,
+    "ground_center": [
+      -0.004701703786849976,
+      0.013681650161743164
+    ]
+  },
+  "seam_rings": 2,
+  "cut_order": [
+    "head",
+    "arm_left_upper",
+    "arm_left_lower",
+    "arm_right_upper",
+    "arm_right_lower",
+    "torso",
+    "leg_left_upper",
+    "leg_left_lower",
+    "leg_left_foot",
+    "leg_right_upper",
+    "leg_right_lower",
+    "leg_right_foot"
+  ],
+  "parts": [
+    {
+      "name": "pelvis",
+      "parent": null,
+      "pivot": [0.37, 3.94, 0.9],
+      "location": "torso"
+    },
+    {
+      "name": "torso",
+      "parent": "pelvis",
+      "pivot": [0.37, 4.62, 0.93],
+      "location": "torso",
+      "normal": [0, 1, 0],
+      "bearing": {
+        "axis": [0, 1, 0],
+        "radius": 0.39,
+        "half_width": 0.23
+      }
+    },
+    {
+      "name": "head",
+      "parent": "torso",
+      "pivot": [-0.58, 6.64, 1.58],
+      "location": "head",
+      "normal": [0, 1, 0],
+      "bearing": {
+        "axis": [0, 1, 0],
+        "radius": 0.13,
+        "half_width": 0.16
+      },
+      "cut_parent": "pelvis",
+      "guards": [
+        {
+          "point": [-0.23, 0, 0],
+          "normal": [-1, 0, 0]
+        },
+        {
+          "point": [-1.19, 0, 0],
+          "normal": [1, 0, 0]
+        }
+      ]
+    },
+    {
+      "name": "arm_left_upper",
+      "parent": "torso",
+      "pivot": [-0.77, 5.91, 1.11],
+      "location": "arm_left",
+      "normal": [-1, 0.42, 0],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.27,
+        "half_width": 0.35
+      },
+      "cut_parent": "pelvis",
+      "guards": [
+        {
+          "point": [0, 3.06, 0],
+          "normal": [0, 1, 0]
+        }
+      ]
+    },
+    {
+      "name": "arm_left_lower",
+      "parent": "arm_left_upper",
+      "pivot": [-1.66, 4.82, 1.65],
+      "location": "arm_left",
+      "normal": [0, -1, -0.32],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.24,
+        "half_width": 0.26
+      },
+      "guards": [
+        {
+          "point": [0, 5.18, 0],
+          "normal": [0, -1, 0]
+        }
+      ]
+    },
+    {
+      "name": "arm_right_upper",
+      "parent": "torso",
+      "pivot": [1.42, 5.84, 1.01],
+      "location": "arm_right",
+      "normal": [1, 0.39, 0],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.27,
+        "half_width": 0.35
+      },
+      "cut_parent": "pelvis",
+      "guards": [
+        {
+          "point": [0, 3.47, 0],
+          "normal": [0, 1, 0]
+        }
+      ],
+      "alternates": [
+        [
+          {
+            "point": [1.76, 0, 0],
+            "normal": [1, 0, 0]
+          },
+          {
+            "point": [0, 3.54, 0],
+            "normal": [0, 1, -0.22]
+          },
+          {
+            "point": [0, 0, 0.91],
+            "normal": [0, 0, -1]
+          }
+        ]
+      ]
+    },
+    {
+      "name": "arm_right_lower",
+      "parent": "arm_right_upper",
+      "pivot": [2.19, 4.69, 1.18],
+      "location": "arm_right",
+      "normal": [0, -0.33, -1],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.24,
+        "half_width": 0.26
+      },
+      "guards": [
+        {
+          "point": [0, 5.15, 0],
+          "normal": [0, -1, 0]
+        }
+      ]
+    },
+    {
+      "name": "leg_left_upper",
+      "parent": "pelvis",
+      "pivot": [-0.19, 3.93, 0.91],
+      "location": "leg_left",
+      "normal": [-1, 0, 0],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.26,
+        "half_width": 0.33
+      }
+    },
+    {
+      "name": "leg_left_lower",
+      "parent": "leg_left_upper",
+      "pivot": [-1.14, 2.61, 0.88],
+      "location": "leg_left",
+      "normal": [0, -1, 0.37],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.24,
+        "half_width": 0.3
+      }
+    },
+    {
+      "name": "leg_left_foot",
+      "parent": "leg_left_lower",
+      "pivot": [-1.9, 0.53, 1.96],
+      "location": "leg_left",
+      "normal": [0, -1, 0],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.21,
+        "half_width": 0.24
+      }
+    },
+    {
+      "name": "leg_right_upper",
+      "parent": "pelvis",
+      "pivot": [0.92, 3.94, 0.58],
+      "location": "leg_right",
+      "normal": [1, 0, 0],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.26,
+        "half_width": 0.33
+      }
+    },
+    {
+      "name": "leg_right_lower",
+      "parent": "leg_right_upper",
+      "pivot": [1.48, 2.92, -0.4],
+      "location": "leg_right",
+      "normal": [0, -1, 0.44],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.24,
+        "half_width": 0.3
+      }
+    },
+    {
+      "name": "leg_right_foot",
+      "parent": "leg_right_lower",
+      "pivot": [2.29, 0.53, -0.17],
+      "location": "leg_right",
+      "normal": [0, -1, 0],
+      "bearing": {
+        "axis": [1, 0, 0],
+        "radius": 0.21,
+        "half_width": 0.24
+      }
+    }
+  ]
+}
