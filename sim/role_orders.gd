@@ -586,6 +586,9 @@ static func _objective(b: Battle, u: SimUnit) -> Variant:
 	for e in foes:
 		if e.active_weapons().is_empty():
 			continue  # disarmed: cannot fight, not worth walking to
+		if _class_of(e) == "light" and u.position.distance_to(e.position) > LIGHT_STAND_DOWN:
+			continue  # a scout across the field is not an objective: the
+			# assault does not chase lights it cannot shoot
 		sum += e.position
 		near += 1
 	if near == 0:
@@ -594,6 +597,8 @@ static func _objective(b: Battle, u: SimUnit) -> Variant:
 	var best_d := INF
 	for e in foes:
 		if e.active_weapons().is_empty():
+			continue
+		if _class_of(e) == "light" and u.position.distance_to(e.position) > LIGHT_STAND_DOWN:
 			continue
 		var d := u.position.distance_to(e.position)
 		if d < best_d:

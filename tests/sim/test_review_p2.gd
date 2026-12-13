@@ -121,3 +121,26 @@ func test_no_role_overheats_with_a_hot_gun() -> void:
 				if e.type == "overheated":
 					shutdowns += 1
 		check_eq(shutdowns, 0, "the %s never overheats with the 60-heat gun" % cls)
+
+
+## Finding: a lone light 600 m away became the assault's objective and its
+## attack target before any weapon could reach it: the assault moved toward
+## it for 45 s covering 264 m without firing. A light beyond the assault's
+## stand-down is not chased; the assault holds.
+func test_assault_does_not_chase_a_lone_light_across_the_field() -> void:
+	var b := battle()
+	var assault := b.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
+	var light := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 600), PI)
+	RoleOrders.apply(b)
+	check(not (assault.order == SimUnit.Order.ATTACK and assault.order_target == light.id),
+			"the assault does not attack a light 600 m off")
+	check(not (assault.order == SimUnit.Order.MOVE and assault.order_point.distance_to(light.position) < 1.0),
+			"the assault does not advance on a lone light across the field")
+	var d0 := assault.position.distance_to(light.position)
+	for i in 45:
+		b.run(1.0)
+		RoleOrders.apply(b)
+		b.take_events()
+	var moved := assault.position.distance_to(Vector2.ZERO)
+	check(moved < 50.0, "the assault holds its ground (moved %.0f m in 45 s)" % moved)
+	check(assault.position.distance_to(light.position) > d0 - 50.0, "sanity: the light did not close either")
