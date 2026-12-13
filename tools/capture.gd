@@ -7,11 +7,12 @@ func _init() -> void:
 	var scene_path: String = a[0]
 	var out: String = a[1]
 	var frames := int(a[2]) if a.size() > 2 else 10
-	var packed: PackedScene = load(scene_path)
-	if packed == null:
-		push_error("cannot load " + scene_path)
+	var res = load(scene_path)
+	if not (res is PackedScene):
+		printerr("capture: not a scene: " + scene_path)
 		quit(2)
 		return
+	var packed: PackedScene = res
 	root.add_child(packed.instantiate())
 	for i in frames:
 		await process_frame

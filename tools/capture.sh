@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 scene=$1; out=$(realpath -m "$2"); frames=${3:-10}
 mkdir -p "$(dirname "$out")"
 export LIBGL_ALWAYS_SOFTWARE=1
-godot --headless --path . --import >/dev/null 2>&1 || true
+tools/import.sh || exit 1
 # gl_compatibility works on software GL; Forward+ needs Vulkan.
 xvfb-run -a -s "-screen 0 1280x720x24" godot --path . --audio-driver Dummy \
   --rendering-method gl_compatibility --resolution 1280x720 \

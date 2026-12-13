@@ -3,7 +3,7 @@ extends RefCounted
 ## Base class for tests. Extend it, write `func test_something():` methods,
 ## and call the check helpers. Failures are collected by the runner.
 
-var failures = []
+var failures: Array = []
 
 func check(cond: bool, msg: String = "check failed") -> void:
 	if not cond:

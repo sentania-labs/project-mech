@@ -21,7 +21,7 @@ The simulation never depends on rendering; display code reads simulation state.
     tools/test.sh            # all tests, headless, nonzero exit on failure
     tools/test.sh sim        # only test files whose path contains "sim"
 
-Add `tests/<area>/test_<thing>.gd`, `extends TestCase`, and write
+Add `tests/<area>/test_<thing>.gd` (`extends TestCase` for the check helpers; plain `RefCounted` also works and fails on engine errors or `assert()`), and write
 `func test_...()` methods using `check(cond, msg)` and `check_eq(a, b, msg)`.
 
 ## Capture

@@ -28,6 +28,6 @@ jobs:
       - name: Put godot on PATH
         run: echo "$HOME/godot" >> "$GITHUB_PATH"
       - name: Import project
-        run: godot --headless --path . --import || true
+        run: tools/import.sh
       - name: Test
         run: tools/test.sh

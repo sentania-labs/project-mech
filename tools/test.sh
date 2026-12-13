@@ -4,7 +4,7 @@ set -uo pipefail
 cd "$(dirname "$0")/.."
 export LIBGL_ALWAYS_SOFTWARE=1
 # Import once so class_name and resources resolve on a fresh checkout.
-godot --headless --path . --import >/dev/null 2>&1 || true
+tools/import.sh || exit 1
 out=$(godot --headless --path . --script res://tests/runner.gd -- "$@" 2>&1)
 rc=$?
 echo "$out"
