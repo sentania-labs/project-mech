@@ -199,8 +199,8 @@ func _follow_action(delta: float) -> void:
 	var centre := a.lerp(b, 0.5) + (b - a).normalized() * minf(best_d * 0.12, 25.0)
 	var zoom := clampf(best_d * 0.65 + 40.0, FOLLOW_MIN_ZOOM, 160.0)
 	if best_d > 320.0:
-		centre = a + (b - a).normalized() * 90.0
-		zoom = 130.0
+		centre = a + (b - a).normalized() * 12.0
+		zoom = 80.0
 	var yaw := SimUnit.heading_toward(b - a) + deg_to_rad(25.0)
 	var k := 1.0 if not _follow_ready else clampf(delta * 0.7, 0.0, 1.0)
 	_follow_ready = true

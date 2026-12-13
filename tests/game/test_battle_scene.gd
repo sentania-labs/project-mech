@@ -122,10 +122,11 @@ func test_destroyed_arm_comes_off_model() -> void:
 	check(d.model.find_child("arm_left_lower", true, false) == null, "lower arm gone from model")
 	check(d.model.find_child("arm_right_upper", true, false) != null, "other arm kept")
 	check(scene.wreck_root.find_child("arm_left_upper", true, false) != null, "arm lies as wreckage")
-	# A destroyed leg loses the lower leg and foot.
+	# A destroyed leg stays on and the walker limps on it.
 	scene.runner.battle.damage_location(u, "leg_right", 1000.0)
 	_play(scene, 0.5)
-	check(d.model.find_child("leg_right_foot", true, false) == null, "foot gone")
+	check(d.model.find_child("leg_right_foot", true, false) != null, "leg kept for the limp")
+	check(d.walker.is_leg_destroyed("right") and d.walker.is_limping(), "walker limps")
 	# Armour gone scorches the location's parts.
 	scene.runner.battle.damage_location(u, "arm_right", u.armour["arm_right"])
 	_play(scene, 0.1)
@@ -135,7 +136,7 @@ func test_destroyed_arm_comes_off_model() -> void:
 	scene.runner.battle.damage_location(u, "torso", 10000.0)
 	_play(scene, 3.0)
 	check(d.collapsed, "collapsed")
-	check(absf(d.body.rotation.x) > deg_to_rad(60.0), "lying down")
+	check(d.body.global_basis.y.dot(Vector3.UP) < 0.5, "lying down")
 	_free(scene)
 
 
@@ -145,7 +146,7 @@ func test_pending_marker_only_without_model() -> void:
 		var d: MechDisplay = scene.displays[u.id]
 		var has_glb := MechDisplay.model_exists(String(u.definition.id))
 		check_eq(d.has_model, has_glb, "%s has_model" % u.definition.id)
-		check_eq(d.body.get_node_or_null("PendingMarker") == null, has_glb, "%s pending marker" % u.definition.id)
+		check_eq(d.body.find_child("PendingMarker", true, false) == null, has_glb, "%s pending marker" % u.definition.id)
 	# A unit whose id has no model at all shows the marker with its name.
 	var data := preload("res://data/loader.gd").load_all()
 	var def: Dictionary = (data.units["light_01"] as Dictionary).duplicate(true)
@@ -157,14 +158,14 @@ func test_pending_marker_only_without_model() -> void:
 	scene.add_child(d)
 	d.setup(u, b.ground, scene.wreck_root)
 	check(not d.has_model, "no model")
-	var label := d.body.get_node_or_null("PendingMarker/PendingLabel") as Label3D
+	var label := d.body.find_child("PendingLabel", true, false) as Label3D
 	check(label != null and "MODEL PENDING" in label.text and "Test Walker" in label.text,
 		"pending label names the unit")
 	var light := MechDisplay.new()
 	scene.add_child(light)
 	var u2 := b.add_unit(data.units["light_01"], 1, Vector2(50, 0))
 	light.setup(u2, b.ground, scene.wreck_root)
-	check(light.has_model and light.body.get_node_or_null("PendingMarker") == null, "light_01 has its model")
+	check(light.has_model and light.body.find_child("PendingMarker", true, false) == null, "light_01 has its model")
 	_free(scene)
 
 
@@ -187,3 +188,31 @@ func test_auto_battle_on_terrain_reaches_result() -> void:
 				alive += 1
 		check_eq((got[0].survivors as Array).size(), alive, "survivors listed")
 	runner.free()
+
+
+func test_models_walk_with_the_walker() -> void:
+	var scene := _make_scene(true)
+	var walkers := 0
+	for u in scene.runner.battle.units:
+		var d: MechDisplay = scene.displays[u.id]
+		check_eq(d.walker != null, d.has_model, "%s walker iff model" % u.definition.id)
+		if d.walker != null:
+			walkers += 1
+	check(walkers > 0, "some unit walks")
+	var steps := {}
+	for uid in scene.displays:
+		var d: MechDisplay = scene.displays[uid]
+		if d.walker != null:
+			steps[uid] = d.walker.step_count("left") + d.walker.step_count("right")
+	_play(scene, 6.0)
+	for uid in steps:
+		var d: MechDisplay = scene.displays[uid]
+		var u: SimUnit = scene.runner.battle.get_unit(uid)
+		var now: int = d.walker.step_count("left") + d.walker.step_count("right")
+		if not u.destroyed:
+			check(now > steps[uid] + 2, "%s took steps (%d -> %d)" % [u.definition.id, steps[uid], now])
+			for side in ["left", "right"]:
+				if d.walker.is_planted(side):
+					var p: Vector3 = d.walker.foot_point(side)
+					check(absf(p.y - scene.runner.ground.height_at(p.x, p.z)) < 0.3, "%s %s foot on ground" % [u.definition.id, side])
+	_free(scene)

@@ -1,14 +1,16 @@
 class_name MechDisplay
 extends Node3D
-## One simulated unit on screen. This node is the unit's ground frame: its
-## position is the smoothed ground point under the unit and rotation.y its
-## heading. Under it, `Body` holds the mech model (mechs/<id>/<id>.glb, posed
-## from parts.json) or, while no model exists for the id, a tall labelled
-## "model pending" marker. Reads simulation state; never writes it.
+## One simulated unit on screen. This node sits at the smoothed ground point
+## under the unit (no rotation). Under it, `Body` (moved only by the collapse)
+## holds `Rig`, which carries the heading: for a unit with a model the rig is
+## a MechWalker (mechs/walk/) with the model (mechs/<id>/<id>.glb) under it,
+## walking at the unit's ground speed; while no model exists for the id it is
+## a plain node with a tall labelled "model pending" marker. Reads simulation
+## state; never writes it.
 ##
 ## Damage: armour gone on a location scorches its parts; a destroyed arm
-## comes off whole, a destroyed leg loses its lower leg and foot, a destroyed
-## head comes off; a destroyed unit collapses and stays as a wreck. Team
+## comes off whole, a destroyed leg stays on and is dragged (the walker's
+## limp), a destroyed head comes off; a destroyed unit collapses and stays as a wreck. Team
 ## colour is a ring on the ground around the unit.
 
 const SIDE_COLOURS := {1: Color(0.22, 0.72, 1.0), 2: Color(1.0, 0.42, 0.12)}
@@ -32,7 +34,11 @@ var ground: Object
 var wreck_root: Node3D
 
 var body: Node3D
+## Carries the heading; the MechWalker when the unit has a model.
+var rig: Node3D
+var walker: MechWalker
 var model: Node3D
+var heading := 0.0
 var pending_marker: Node3D
 ## part name -> MeshInstance3D, and the parts.json layout fields.
 var parts: Dictionary = {}
@@ -60,6 +66,7 @@ static func model_exists(id: String) -> bool:
 	return ResourceLoader.exists(model_path(id))
 
 
+## Call once the node is in the tree; it starts at the unit's position.
 func setup(u: SimUnit, ground_provider: Object, wreckage: Node3D) -> void:
 	unit_id = u.id
 	side = u.side
@@ -69,6 +76,8 @@ func setup(u: SimUnit, ground_provider: Object, wreckage: Node3D) -> void:
 	ground = ground_provider
 	wreck_root = wreckage
 	name = "Unit_%d_%s" % [unit_id, mech_id]
+	position = Vector3(u.position.x, float(ground.height_at(u.position.x, u.position.y)), u.position.y)
+	heading = u.heading
 	body = Node3D.new()
 	body.name = "Body"
 	add_child(body)
@@ -83,7 +92,16 @@ func _build_model() -> void:
 	var scene := load(model_path(mech_id)) as PackedScene
 	model = scene.instantiate() as Node3D
 	model.name = "Model"
-	body.add_child(model)
+	walker = MechWalker.new()
+	walker.name = "Rig"
+	walker.mech_id = mech_id
+	walker.self_drive = false
+	walker.auto_tick = false
+	walker.ground = ground
+	walker.rotation.y = heading
+	rig = walker
+	body.add_child(walker)
+	walker.add_child(model)
 	has_model = true
 	var layout: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://mechs/%s/parts.json" % mech_id))
 	var meshes := {}
@@ -99,6 +117,8 @@ func _build_model() -> void:
 				part_location[n] = String(p.location)
 				part_parent[n] = p.parent
 	var box := _model_aabb()
+	if layout is Dictionary:
+		walker.setup(model, layout)
 	height = box.end.y
 	radius = maxf(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z)))
 
@@ -123,7 +143,7 @@ func _model_aabb() -> AABB:
 func _model_space(n: Node3D) -> Transform3D:
 	var xf := n.transform
 	var p := n.get_parent() as Node3D
-	while p != null and p != model and p != body:
+	while p != null and p != model and p != rig:
 		xf = p.transform * xf
 		p = p.get_parent() as Node3D
 	return xf
@@ -133,9 +153,13 @@ func _build_pending_marker() -> void:
 	has_model = false
 	height = BattleUnitView.CLASS_HEIGHT.get(unit_class, 10.0)
 	radius = clampf(height * 0.22, 2.0, 4.5)
+	rig = Node3D.new()
+	rig.name = "Rig"
+	rig.rotation.y = heading
+	body.add_child(rig)
 	pending_marker = Node3D.new()
 	pending_marker.name = "PendingMarker"
-	body.add_child(pending_marker)
+	rig.add_child(pending_marker)
 	var hazard := StandardMaterial3D.new()
 	hazard.albedo_color = Color(0.95, 0.78, 0.1)
 	hazard.roughness = 0.8
@@ -193,11 +217,19 @@ func ring_colour() -> Color:
 	return _ring_material.albedo_color
 
 
-## Put the unit at ground point `pos` facing `heading`, and follow damage.
-func update_from(u: SimUnit, pos: Vector3, heading: float, delta: float) -> void:
+## Basis of the unit's facing (no tilt).
+func facing() -> Basis:
+	return Basis(Vector3.UP, heading)
+
+
+## Put the unit at ground point `pos` facing `unit_heading`, walk, follow damage.
+func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) -> void:
 	if not collapsed:
 		position = pos
-		rotation.y = heading
+		heading = unit_heading
+		rig.rotation.y = heading
+		if walker != null and is_inside_tree():
+			walker.tick(delta)
 	sync_damage(u)
 	_step_collapse(delta)
 	_update_ring()
@@ -238,10 +270,7 @@ func detach_roots(loc: String) -> Array[String]:
 			for n in parts:
 				if part_location[n] == loc and (part_parent[n] == null or part_location.get(part_parent[n], "") != loc):
 					out.append(n)
-		"leg_left", "leg_right":
-			var lower := loc + "_lower"
-			if parts.has(lower):
-				out.append(lower)
+		# Legs stay on: the walker drags a destroyed leg.
 		"head":
 			if parts.has("head"):
 				out.append("head")
@@ -253,13 +282,17 @@ func lose_location(loc: String) -> void:
 	scorch_location(loc)
 	if not has_model:
 		return
+	if loc in SimUnit.LEGS:
+		walker.set_leg_destroyed("left" if loc == "leg_left" else "right", true)
+		for m in parts_at(loc):
+			m.material_overlay = wreck_material()
 	var i := 0
 	for n in detach_roots(loc):
 		var part: MeshInstance3D = parts[n]
 		if not is_instance_valid(part) or not part.is_inside_tree():
 			continue
 		var xf := part.global_transform
-		var side_dir := global_transform.basis.x * (-1.0 if loc.ends_with("_left") else 1.0)
+		var side_dir := facing().x * (-1.0 if loc.ends_with("_left") else 1.0)
 		part.get_parent().remove_child(part)
 		for m in [part] + part.find_children("*", "MeshInstance3D", true, false):
 			(m as MeshInstance3D).material_overlay = wreck_material()
@@ -267,7 +300,7 @@ func lose_location(loc: String) -> void:
 		faller.name = "Wreck_%d_%s" % [unit_id, n]
 		wreck_root.add_child(faller)
 		var push := side_dir * (3.0 + i) + Vector3.UP * 3.5
-		var spin := global_transform.basis.z * (2.5 if loc.ends_with("_left") else -2.5)
+		var spin := facing().z * (2.5 if loc.ends_with("_left") else -2.5)
 		faller.take(part, xf, ground, push, spin)
 		# The part no longer belongs to the model.
 		for k in parts.keys():
@@ -301,12 +334,16 @@ func _step_collapse(delta: float) -> void:
 	# Ground ahead of the unit decides how far it can go before it lies flat.
 	var pivot_dist := radius * 0.5
 	var lie := height * 0.18
-	var front: Vector3 = global_position + global_transform.basis.z * -pivot_dist
+	var front: Vector3 = global_position + facing().z * -pivot_dist
 	var drop := float(ground.height_at(front.x, front.z)) - global_position.y
-	body.transform = Transform3D.IDENTITY
-	body.translate(Vector3(0.0, drop * k, -pivot_dist))
-	body.rotate_object_local(Vector3.RIGHT, -angle)
-	body.translate_object_local(Vector3(0.0, -lie * k * k, pivot_dist))
+	# Built in the unit's facing frame, then turned to its heading (the rig
+	# under the body already carries the heading).
+	var c := Transform3D.IDENTITY
+	c = c.translated_local(Vector3(0.0, drop * k, -pivot_dist))
+	c = c.rotated_local(Vector3.RIGHT, -angle)
+	c = c.translated_local(Vector3(0.0, -lie * k * k, pivot_dist))
+	var turn := Transform3D(facing(), Vector3.ZERO)
+	body.transform = turn * c * turn.affine_inverse()
 	if _collapse_t >= COLLAPSE_TIME:
 		_collapse_t = COLLAPSE_TIME + 1.0
 
@@ -335,7 +372,7 @@ func _update_ring() -> void:
 
 ## World point to fire from for a weapon on `loc`.
 func muzzle_point(loc: String) -> Vector3:
-	var fwd := -global_transform.basis.z
+	var fwd := -facing().z
 	if has_model:
 		var ps := parts_at(loc)
 		if not ps.is_empty():
@@ -344,7 +381,7 @@ func muzzle_point(loc: String) -> Vector3:
 			var box := _global_aabb(m)
 			return box.get_center() + fwd * box.size.length() * 0.25
 	var y := height * (0.85 if loc == "head" else 0.65)
-	var across := global_transform.basis.x * (2.0 if loc == "arm_right" else (-2.0 if loc == "arm_left" else 0.0))
+	var across := facing().x * (2.0 if loc == "arm_right" else (-2.0 if loc == "arm_left" else 0.0))
 	return global_position + Vector3.UP * y + across + fwd * 1.5
 
 
@@ -364,7 +401,7 @@ func location_point(loc: String) -> Vector3:
 	var h: float = height * float(frac.get(loc, 0.6))
 	if collapsed:
 		h = height * 0.12
-	return global_position + Vector3.UP * h + global_transform.basis.x * float(across.get(loc, 0.0))
+	return global_position + Vector3.UP * h + facing().x * float(across.get(loc, 0.0))
 
 
 func centre_point() -> Vector3:
