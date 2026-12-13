@@ -1,0 +1,9 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="PackedScene" path="res://tools/art/mech_review_stage.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://mechs/medium_02/medium_02.glb" id="2"]
+
+[node name="medium_02_review" instance=ExtResource("1")]
+height = 10.5
+
+[node name="Model" parent="." instance=ExtResource("2")]

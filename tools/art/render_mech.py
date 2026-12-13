@@ -1,7 +1,7 @@
 """Render the Blender turntable when the Godot capture helper is unavailable.
 
 blender -b --factory-startup --python-exit-code 1 -t 4 \
-  -P tools/art/render_light_mech.py -- model.glb /mnt/holding/captures
+  -P tools/art/render_mech.py -- model.glb /mnt/holding/captures
 Use --source to normalize an unsplit source and render axis-aligned fitting views.
 """
 
