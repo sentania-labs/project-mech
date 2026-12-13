@@ -8,7 +8,6 @@ var details: Label
 
 func _init() -> void:
 	mouse_filter = Control.MOUSE_FILTER_STOP
-	set_anchors_preset(Control.PRESET_CENTER)
 	var style := StyleBoxFlat.new()
 	style.bg_color = Color(0.06, 0.07, 0.09, 0.94)
 	style.border_color = Color(0.75, 0.78, 0.82, 0.9)
@@ -59,7 +58,8 @@ func show_result(result: Dictionary, player_side: int, auto: bool) -> void:
 		lines.append("Enter: play again    Esc: quit")
 	details.text = "\n".join(lines)
 	visible = true
+	grow_horizontal = Control.GROW_DIRECTION_BOTH
+	grow_vertical = Control.GROW_DIRECTION_BOTH
 	reset_size()
-	# Centre on screen.
-	var vp := get_viewport_rect().size if is_inside_tree() else Vector2(1280, 720)
-	position = ((vp - size) * 0.5 - Vector2(0, 60)).max(Vector2.ZERO)
+	set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	position.y -= 60.0

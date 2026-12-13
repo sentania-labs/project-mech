@@ -168,6 +168,9 @@ func _update_status() -> void:
 	_status.text = "%s   %02d:%02d   side one %d standing   side two %d standing" % [mode,
 		int(t) / 60, int(t) % 60, BattleRunner.Skirmish.alive(runner.battle, 1),
 		BattleRunner.Skirmish.alive(runner.battle, 2)]
+	if not both_auto:
+		_status.text += "\nSelect: click / drag / 1-4   Right-click: move or attack   X: halt   " + \
+			"Pan: WASD   Rotate: Q/E   Zoom: wheel   Esc: quit"
 
 
 ## Camera for auto mode: frame the closest pair of enemies (where the fight
@@ -191,9 +194,13 @@ func _follow_action(delta: float) -> void:
 				b = runner.display_xz(e)
 	if best_d == INF:
 		return
-	# Stand behind side one's mech of the pair, its target ahead in view.
-	var centre := a + (b - a).normalized() * minf(best_d * 0.3, 40.0)
-	var zoom := clampf(best_d * 0.3 + 40.0, FOLLOW_MIN_ZOOM, 110.0)
+	# Frame both units of the pair; the command bar covers the bottom of the
+	# screen, so aim a little past the middle to keep them in the open part.
+	var centre := a.lerp(b, 0.5) + (b - a).normalized() * minf(best_d * 0.12, 25.0)
+	var zoom := clampf(best_d * 0.65 + 40.0, FOLLOW_MIN_ZOOM, 160.0)
+	if best_d > 320.0:
+		centre = a + (b - a).normalized() * 90.0
+		zoom = 130.0
 	var yaw := SimUnit.heading_toward(b - a) + deg_to_rad(25.0)
 	var k := 1.0 if not _follow_ready else clampf(delta * 0.7, 0.0, 1.0)
 	_follow_ready = true
