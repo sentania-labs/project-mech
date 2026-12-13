@@ -254,11 +254,8 @@ func test_hello_checks_version_build_and_data() -> void:
 	var hello := NetProtocol.hello(false, NetProtocol.new_nonce())
 	check_eq(NetProtocol.hello_error(hello, v, h, c), "", "same game accepted")
 	check(NetProtocol.hello_error(hello, v + "x", h, c) != "", "other version refused")
-	check(NetProtocol.hello_error(hello, v, "0" + h.substr(1), c) != "", "other data refused")
-	# Flip the first character to one it is not: the hash could start with
-	# "0", and then a "0" prefix would not change it.
-	var flipped := ("1" if c[0] != "1" else "0") + c.substr(1)
-	check(NetProtocol.hello_error(hello, v, h, flipped) != "", "other build refused")
+	check(NetProtocol.hello_error(hello, v, _other_hash(h), c) != "", "other data refused")
+	check(NetProtocol.hello_error(hello, v, h, _other_hash(c)) != "", "other build refused")
 	var bad := hello.duplicate()
 	bad.nonce = "../../etc"
 	check(NetProtocol.hello_error(bad, v, h, c) != "", "bad nonce refused")
@@ -303,3 +300,12 @@ func test_discovery_parse() -> void:
 	check_eq(LanDiscovery.parse("PMECH 1 70000"), 0, "port range")
 	check_eq(LanDiscovery.parse("PMECH 1 2486O"), 0, "not a number")
 	check_eq(LanDiscovery.parse("hello"), 0, "junk")
+
+
+## A hex hash of the same length that differs from `h` in its first
+## character, whatever that character was (a fixed replacement breaks the
+## moment a hash happens to start with it).
+static func _other_hash(h: String) -> String:
+	var first := h.unicode_at(0)
+	var replacement := "0" if first != 0x30 else "1"
+	return replacement + h.substr(1)

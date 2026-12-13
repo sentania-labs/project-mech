@@ -63,7 +63,9 @@ const HEAT_HOLD_FRACTION := 0.7
 const HEAT_BACKOFF_MARGIN := 40.0
 
 
-static func apply(b: Battle) -> void:
+static func apply(b: Battle, side: int = -1) -> void:
+	# With `side` given, only that side's living units are ordered (the
+	# playable battle's automatic side); the player's side keeps its own.
 	# Per-unit memory of when each enemy was last hit, so "under fire"
 	# survives the event list being cleared between calls.
 	if not b.has_meta("role_orders"):
@@ -76,15 +78,17 @@ static func apply(b: Battle) -> void:
 			if victim != null and shooter != null and shooter.side != victim.side:
 				memory[victim.id] = b.elapsed
 	var under_fire := _under_fire(b, memory)
+	# Squad commitments are read from every side's orders, including the
+	# player's: the automatic side's focus fire follows the whole fight.
 	var squad_targets := {}
 	for u in b.units:
 		if u.destroyed:
 			continue
-		# The squad targets of a side: the enemies its own units commit to
-		# (two or more attackers). Computed per side once, keyed by the
-		# side doing the committing.
 		if not squad_targets.has(u.side):
 			squad_targets[u.side] = _squad_targets(b, u.side)
+	for u in b.units:
+		if u.destroyed or (side >= 0 and u.side != side):
+			continue
 		match _class_of(u):
 			"light":
 				_order_light(b, u, squad_targets[u.side], under_fire)
@@ -172,9 +176,14 @@ static func _order_light(b: Battle, u: SimUnit, squad_targets: Dictionary, under
 
 
 ## Attack the best target from wherever the light stands, keeping its
-## standoff from unshared heavies.
+## standoff from unshared heavies. A target only its own weapons cannot
+## reach is not attacked: standing 567 m from guns that reach 360 m and
+## shooting at it is the nearest-enemy stall, and the probe above already
+## walks the scout toward a fight it can join.
 static func _fight_at_home(b: Battle, u: SimUnit, squad_targets: Dictionary, under_fire: Dictionary) -> void:
 	var target := _pick_light_target(b, u, squad_targets, under_fire)
+	if target != null and not _in_weapon_range(u, target):
+		target = null
 	if target == null:
 		if u.order != SimUnit.Order.STOP:
 			b.order_stop(u)
