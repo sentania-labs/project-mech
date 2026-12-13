@@ -300,6 +300,32 @@ func test_play_again_seed_is_a_fresh_draw() -> void:
 	tree.current_scene = null
 
 
+## Review finding 5: a LAN disconnect concession carries `stats` too, so the
+## host summary has its tables instead of two empty ones.
+func test_concede_result_carries_stats() -> void:
+	var runner := BattleRunner.new()
+	check(runner.setup(7, [1, 2], TerrainGround.new()), "setup")
+	runner.running = false
+	# A natural end on this seed comes before 120 s; concede at 30 s, with
+	# real damage already landed.
+	runner.advance(30.0)
+	check(not runner.is_finished(), "still fighting at 30 s")
+	runner.concede(1, "side two disconnected")
+	check(runner.is_finished(), "conceded")
+	var stats: Array = runner.result.get("stats", [])
+	check_eq(stats.size(), 8, "one record per unit on a concede")
+	var rows := 0
+	for s in stats:
+		check("dealt" in s and "kills" in s and "survived" in s, "record complete for %s" % s.name)
+		rows += 1
+	check_eq(rows, 8, "all eight rows filled")
+	var total_dealt := 0.0
+	for s in stats:
+		total_dealt += float(s.dealt)
+	check(total_dealt > 0.0, "damage landed before the concede is in the stats")
+	runner.free()
+
+
 class LanLeaveWatcher extends LanPeer:
 	signal left
 	func leave() -> void:

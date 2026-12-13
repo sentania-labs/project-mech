@@ -171,11 +171,14 @@ func _check_result() -> void:
 
 
 ## End the battle now: `winner` wins for `reason` (a LAN player who did not
-## come back). Does nothing once the battle has a result.
+## come back). Does nothing once the battle has a result. The result carries
+## `stats` like a natural end does (review finding 5: the concede path used
+## to omit them, leaving the host summary with two empty tables).
 func concede(winner: int, reason: String) -> void:
 	if is_finished() or battle == null:
 		return
-	result = {"winner": winner, "reason": reason, "time": battle.time(), "survivors": survivors()}
+	result = {"winner": winner, "reason": reason, "time": battle.time(),
+		"survivors": survivors(), "stats": per_unit_stats()}
 	finished.emit(result)
 
 
