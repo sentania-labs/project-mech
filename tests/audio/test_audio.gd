@@ -185,3 +185,122 @@ func test_commands_request_selection_acceptance_and_refusal() -> void:
 
 	GameAudio.cue_requested.disconnect(listener)
 	battle.free()
+
+
+func test_placeholder_drone_levels_across_playback_loop() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var music := MechMusic.new()
+	tree.root.add_child(music)
+	music._tracks = {"menu": ["menu_placeholder.wav"], "battle": ["battle_placeholder.wav"]}
+	for key in ["menu", "battle"]:
+		music.set_state(key)
+		var player: AudioStreamPlayer = music._players[music.track_path].player
+		var stream := player.stream as AudioStreamWAV
+		check_eq(stream.loop_mode, AudioStreamWAV.LOOP_FORWARD, key)
+		check_eq(stream.format, AudioStreamWAV.FORMAT_16_BITS, key)
+		check(not stream.stereo, key + " loop fixture is mono")
+		var pcm := stream.data
+		var frames := pcm.size() >> 1
+		check_eq(stream.loop_begin, 0, key)
+		check_eq(stream.loop_end, frames, key)
+		var window := int(stream.mix_rate * 0.1)
+		var average := _loop_rms(pcm, 0, frames, frames)
+		var before := _loop_rms(pcm, frames - window, window, frames)
+		var across := _loop_rms(pcm, frames - (window >> 1), window, frames)
+		var after := _loop_rms(pcm, 0, window, frames)
+		check(average > 0.0 and minf(before, after) >= average * 0.75 and across >= average * 0.85,
+			"%s loop RMS before/across/after %.4f / %.4f / %.4f, average %.4f" %
+			[key, before, across, after, average])
+		var join_step := absf(pcm.decode_s16(0) - pcm.decode_s16(pcm.size() - 2)) / 32768.0
+		check(join_step <= 0.01, "%s loop sample step %.4f FS" % [key, join_step])
+		music.set_state("")
+		music._process(MechMusic.FADE_SECONDS)
+	music.free()
+
+
+func _loop_rms(pcm: PackedByteArray, first_frame: int, count: int, loop_frames: int) -> float:
+	var sum := 0.0
+	for i in count:
+		var sample := pcm.decode_s16(2 * posmod(first_frame + i, loop_frames)) / 32768.0
+		sum += sample * sample
+	return sqrt(sum / count)
+
+
+func test_small_battle_starts_with_regular_music() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var data := preload("res://data/loader.gd").load_all()
+	var runner := BattleRunner.new()
+	runner.running = false
+	runner.battle = Battle.new(7, data.weapons)
+	for side in [1, 2]:
+		for weight in ["light", "medium"]:
+			runner.battle.add_unit(data.units["%s_0%d" % [weight, side]], side, Vector2.ZERO)
+	var audio := BattleAudio.new()
+	runner.add_child(audio)
+	tree.root.add_child(runner)
+	audio.setup(runner, null, {}, 1)
+	var no_events: Array[Dictionary] = []
+
+	runner.stepped.emit(no_events)
+	check_eq(GameAudio.music.state, "battle", "four starting units")
+	audio._shot_pressure = 14.0
+	runner.stepped.emit(no_events)
+	check_eq(GameAudio.music.state, "battle_intense", "sustained fire with all units standing")
+	audio._shot_pressure = 0.0
+	runner.stepped.emit(no_events)
+	check_eq(GameAudio.music.state, "battle", "pressure lets up")
+	runner.battle.units[0].destroyed = true
+	runner.stepped.emit(no_events)
+	check_eq(GameAudio.music.state, "battle", "three of four units remain")
+	runner.battle.units[2].destroyed = true
+	runner.stepped.emit(no_events)
+	check_eq(GameAudio.music.state, "battle_intense", "half the initial roster remains")
+	runner.free()
+
+
+func test_battle_hit_falls_off_at_real_camera_zooms() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var was_enabled := GameAudio.output_enabled
+	GameAudio.output_enabled = false
+	var random_state: int = GameAudio._rng.state
+	var battle := (load("res://scenes/battle.tscn") as PackedScene).instantiate()
+	battle.autostart = false
+	tree.root.add_child(battle)
+	battle.start()
+	GameAudio.output_enabled = true
+	battle.set_process(false)
+	var runner: BattleRunner = battle.runner
+	runner.running = false
+	var rig: CameraRig = battle.command_screen.camera_rig
+	var target := runner.battle.get_unit(1)
+
+	var bus := AudioServer.get_bus_index(&"Effects")
+	var capture := AudioEffectCapture.new()
+	capture.buffer_length = 1.0
+	AudioServer.add_bus_effect(bus, capture)
+	var peak_db: Array[float] = []
+	for zoom in [rig.zoom_distance, rig.max_zoom]:
+		rig.set_zoom_distance(zoom)
+		await tree.physics_frame
+		capture.clear_buffer()
+		GameAudio._rng.state = random_state
+		runner.battle.damage_location(target, "torso", 1.0)
+		runner.stepped.emit(runner.battle.take_events())
+		check_eq(GameAudio.active_count("impact_armour"), 1, "a real hit plays through the bridge")
+		await tree.create_timer(0.55).timeout
+		var peak := 0.0
+		for frame in capture.get_buffer(capture.get_frames_available()):
+			peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
+		peak_db.append(linear_to_db(peak))
+	AudioServer.remove_bus_effect(bus, AudioServer.get_bus_effect_count(bus) - 1)
+	print("Battle impact peak at spawn and maximum zoom: %.2f, %.2f dBFS" % [peak_db[0], peak_db[1]])
+	check(peak_db[1] > -60.0 and peak_db[0] - peak_db[1] >= 3.0,
+		"expected audible falloff from spawn to maximum zoom, measured %.2f and %.2f dBFS" %
+		[peak_db[0], peak_db[1]])
+
+	var step_cue := "step_heavy_ground"
+	var beyond_range := rig.camera.global_position + Vector3.RIGHT * (GameAudio.distance_limit(step_cue) + 1.0)
+	check(not GameAudio.play_world(step_cue, beyond_range), "out-of-range footstep is culled")
+	GameAudio._rng.state = random_state
+	GameAudio.output_enabled = was_enabled
+	battle.free()

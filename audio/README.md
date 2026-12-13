@@ -1,6 +1,6 @@
 # Audio
 
-Run `python3 tools/audio/synthesize.py` from the repository root to regenerate the 55 effects and two placeholders as 32 kHz, 16-bit mono WAVs. The generator uses Python and NumPy without samples. Each clip seeds its own noise and variation from its filename. Before quantizing, it tapers both ends, removes DC under that taper, and sets a target peak. Double underscores mark numbered variants of the same cue.
+Run `python3 tools/audio/synthesize.py` from the repository root to regenerate the 55 effects and two placeholders as 32 kHz, 16-bit mono WAVs. The generator uses Python and NumPy without samples. Each clip seeds its own noise and variation from its filename. Before quantizing effects, it tapers both ends and removes DC under that taper. Weapon fire and impacts have 7 ms attacks. The periodic drones use untapered loops. All clips are peak normalized. Double underscores mark numbered variants of the same cue.
 
 | Cue | Synthesis |
 | --- | --- |
@@ -25,11 +25,11 @@ Run `python3 tools/audio/synthesize.py` from the repository root to regenerate t
 | Selection | One short high tone with an inharmonic partial. |
 | Order given / refused | Two short UI tones that rise for acceptance or fall for refusal. |
 | Battle start / victory / defeat | Short sequences of struck resonators with a little filtered texture. The opening widens in pitch, victory ascends and defeat descends. |
-| Menu / battle placeholders | Two eight-second low oscillator drones with different pitches and modulation rates. |
+| Menu / battle placeholders | Two four-second low oscillator drones with different pitches and modulation rates. Each oscillator completes whole cycles across the loop. |
 
 The battle uses the walker's `step_landed` position to choose the surface. Weapon fire plays once per salvo, hits play at the damage location, misses use the visual ground impact point, and shutdown follows the simulation's overheated event. The warning plays above 75 percent heat with a per-unit cooldown. Effects use inverse-distance attenuation, per-cue voice caps and a 28-voice total cap. Command UI and battle stings use the Interface bus.
 
-Music scans `audio/music/` for imported WAV, OGG or MP3 files whose names begin with the state plus an underscore, such as `battle_intense_01.ogg`. A file may also use the state alone as its name. States are `menu`, `battle`, `battle_intense`, `victory` and `defeat`. Tracks loop and fade across state changes over about 1.8 seconds. Multiple eligible tracks rotate in filename order on state entry. Files with `_placeholder` in the name yield to real tracks for that state. A missing intense track keeps ordinary battle music. Missing tracks in other states fade to silence. A draw also fades to silence. Results are from the selected side's perspective, including when spectating.
+Music scans `audio/music/` for imported WAV, OGG or MP3 files whose names begin with the state plus an underscore, such as `battle_intense_01.ogg`. A file may also use the state alone as its name. States are `menu`, `battle`, `battle_intense`, `victory` and `defeat`. Tracks loop and fade across state changes over about 1.8 seconds. Sustained fire can trigger intense music at any roster size. Attrition triggers it with four or fewer units standing once at least half the starting roster is gone. Multiple eligible tracks rotate in filename order on state entry. Files with `_placeholder` in the name yield to real tracks for that state. A missing intense track keeps ordinary battle music. Missing tracks in other states fade to silence. A draw also fades to silence. Results are from the selected side's perspective, including when spectating.
 
 The start screen's **Sound** panel adjusts Master, Music, Effects and Interface live and saves the levels to `user://audio.cfg` on close.
 

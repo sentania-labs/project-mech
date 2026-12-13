@@ -205,19 +205,23 @@ def sting(name, rng):
 
 
 def drone(battle):
-    t = clock(8)
+    # Carrier and modulation frequencies all complete whole cycles in four seconds.
+    t = clock(4)
     frequencies = (44, 65, 93, 143) if battle else (46, 69, 103, 155)
     bed = sum(amplitude * np.sin(TAU * f * t + 0.17 * np.sin(TAU * 0.25 * t))
               for amplitude, f in zip((1, 0.52, 0.46, 0.19), frequencies))
-    rhythm = 0.72 + 0.28 * np.sin(TAU * (1.25 if battle else 0.375) * t)
+    rhythm = 0.72 + 0.28 * np.sin(TAU * (1.25 if battle else 0.5) * t)
     return bed * rhythm
 
 
-def wav(path, samples, peak_db, fade_in=0.003, fade_out=0.024):
-    t = clock(len(samples) / RATE)
-    window = fade(t, fade_in) * fade(t[::-1], fade_out)
-    # Remove DC under the same taper that forces both endpoints to zero.
-    signal = (samples - np.average(samples, weights=window)) * window
+def wav(path, samples, peak_db, fade_in=0.003, loop=False):
+    if loop:
+        signal = samples - np.mean(samples)
+    else:
+        t = clock(len(samples) / RATE)
+        window = fade(t, fade_in) * fade(t[::-1], 0.024)
+        # Remove DC under the same taper that forces both endpoints to zero.
+        signal = (samples - np.average(samples, weights=window)) * window
     normalized = signal * (10 ** (peak_db / 20) / np.max(np.abs(signal)))
     pcm = np.rint(normalized * 32767).astype("<i2")
     with wave.open(str(path), "wb") as output:
@@ -234,11 +238,11 @@ def main():
     sfx.mkdir(parents=True, exist_ok=True)
     music.mkdir(parents=True, exist_ok=True)
 
-    def effect(name, variants, synth, peak_db=-4):
+    def effect(name, variants, synth, peak_db=-4, fade_in=0.003):
         for i in range(1, variants + 1):
             stem = f"{name}__{i:02}" if variants > 1 else name
             seed = int.from_bytes(hashlib.sha256(stem.encode()).digest()[:8], "little")
-            wav(sfx / f"{stem}.wav", synth(np.random.default_rng(seed)), peak_db)
+            wav(sfx / f"{stem}.wav", synth(np.random.default_rng(seed)), peak_db, fade_in=fade_in)
 
     for weight in ("light", "medium", "heavy"):
         for wet in (False, True):
@@ -248,15 +252,15 @@ def main():
         w = json.loads(path.read_text())
         weapon, shots = w["id"], w["shots_per_salvo"]
         if w["kind"] == "energy":
-            effect(f"fire_{weapon}", 2, lambda rng: energy(weapon, rng))
+            effect(f"fire_{weapon}", 2, lambda rng: energy(weapon, rng), fade_in=0.007)
         elif weapon in BALLISTIC:
-            effect(f"fire_{weapon}", 2, lambda rng: cannon(weapon, shots, rng))
+            effect(f"fire_{weapon}", 2, lambda rng: cannon(weapon, shots, rng), fade_in=0.007)
         elif weapon in MISSILES:
-            effect(f"fire_{weapon}", 2, lambda rng: launcher(weapon, shots, rng))
+            effect(f"fire_{weapon}", 2, lambda rng: launcher(weapon, shots, rng), fade_in=0.007)
         else:
             raise ValueError(f"No synthesis parameters for {weapon}")
-    effect("impact_armour", 3, lambda rng: impact(True, rng), -6)
-    effect("impact_ground", 3, lambda rng: impact(False, rng), -7)
+    effect("impact_armour", 3, lambda rng: impact(True, rng), -6, fade_in=0.007)
+    effect("impact_ground", 3, lambda rng: impact(False, rng), -7, fade_in=0.007)
     effect("part_destroyed", 2, damaged_part)
     effect("mech_destroyed", 1, collapse, -3)
     effect("overheat_warning", 1, lambda rng: heat(False, rng), -8)
@@ -265,8 +269,8 @@ def main():
         effect(f"ui_{cue}", 1, lambda _rng: interface(cue), -11)
     for cue in ("start", "victory", "defeat"):
         effect(f"battle_{cue}", 1, lambda rng: sting(cue, rng), -6)
-    wav(music / "menu_placeholder.wav", drone(False), -11, 0.15, 0.15)
-    wav(music / "battle_placeholder.wav", drone(True), -11, 0.15, 0.15)
+    wav(music / "menu_placeholder.wav", drone(False), -11, loop=True)
+    wav(music / "battle_placeholder.wav", drone(True), -11, loop=True)
 
 
 if __name__ == "__main__":

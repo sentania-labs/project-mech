@@ -113,10 +113,10 @@ def mix_battle(trace, path):
           f"{metrics(output)['peak']:.2f} dBFS peak, {metrics(output)['rms']:.2f} dBFS RMS")
 
 
-def spectrogram(samples, width, height):
+def spectrogram(samples, width, height, loop):
     frame = 1024
     window = np.hanning(frame)
-    padded = np.pad(samples, frame // 2)
+    padded = np.pad(samples, frame // 2, mode="wrap" if loop else "constant")
     centers = np.linspace(0, len(samples) - 1, width).astype(int)
     windows = np.lib.stride_tricks.sliding_window_view(padded, frame)[centers]
     spectrum = np.abs(np.fft.rfft(windows * window, axis=1)) * (2 / window.sum())
@@ -145,13 +145,17 @@ def sheet_and_metrics(output):
         samples = read_pcm(path)
         length = len(samples) / RATE
         values = metrics(samples)
-        assert samples[0] == samples[-1] == 0.0, path
+        loop = path.parent.name == "music"
+        if loop:
+            values["edge_step"] = max(values["edge_step"], abs(samples[0] - samples[-1]))
+        else:
+            assert samples[0] == samples[-1] == 0.0, path
         assert values["peak"] < -1 and abs(values["dc"]) < 1e-5 and values["edge_step"] < 0.056, path
         x = margin + i % columns * cell_width
         y = header + i // columns * cell_height
         draw.text((x, y), path.stem, fill="white", font_size=13)
         draw.text((x + 206, y), f"{length:.2f} s", fill="#bfc8d8", font_size=12)
-        sheet.paste(spectrogram(samples, cell_width - 11, cell_height - 23), (x, y + 18))
+        sheet.paste(spectrogram(samples, cell_width - 11, cell_height - 23, loop), (x, y + 18))
         print(f"| {path.stem} | {length:.2f} | {values['peak']:.2f} | {values['rms']:.2f} | "
               f"{values['dc'] * 1e6:.2f} | {dbfs(values['edge_step']):.1f} |")
     sheet.save(output)

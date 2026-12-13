@@ -6,6 +6,7 @@ const WARNING_INTERVAL := 7.0
 var runner: BattleRunner
 var effects: WeaponEffects
 var _warning_after: Dictionary = {}
+var _starting_units := 0
 var _shot_pressure := 0.0
 var _intense := false
 
@@ -14,6 +15,7 @@ func setup(battle_runner: BattleRunner, weapon_effects: WeaponEffects, displays:
 		listener_side: int) -> void:
 	runner = battle_runner
 	effects = weapon_effects
+	_starting_units = runner.battle.units.size()
 	for display: MechDisplay in displays.values():
 		if display.walker != null:
 			display.walker.step_landed.connect(_on_plant.bind(display))
@@ -85,7 +87,8 @@ func _on_events(events: Array[Dictionary]) -> void:
 		GameAudio.play_world(cue, point)
 
 	var standing := BattleRunner.Skirmish.alive(runner.battle, 1) + BattleRunner.Skirmish.alive(runner.battle, 2)
-	var intense := standing <= 4 or _shot_pressure >= (6.0 if _intense else 13.0)
+	var low_survivors := standing <= 4 and standing * 2 <= _starting_units
+	var intense := low_survivors or _shot_pressure >= (6.0 if _intense else 13.0)
 	if intense != _intense:
 		_intense = intense
 		GameAudio.music.set_state("battle_intense" if intense else "battle")
