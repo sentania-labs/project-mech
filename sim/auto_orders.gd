@@ -2,8 +2,10 @@ class_name AutoOrders
 extends RefCounted
 ## A simple opponent order source, for tests and demos only. Not part of the
 ## battle: call apply(battle) between steps (once a second is plenty).
-## Each living unit attacks the nearest living enemy, switching whenever
-## another enemy is strictly nearer. On an exact tie it keeps its target.
+## Each living unit attacks the nearest SPOTTED living enemy (an enemy its
+## own side has line of sight to within SENSOR_RANGE, even if the sight was
+## lost since: the side knows where it was), switching whenever another
+## spotted enemy is strictly nearer. On an exact tie it keeps its target.
 
 
 static func apply(b: Battle) -> void:
@@ -23,11 +25,13 @@ static func apply(b: Battle) -> void:
 			b.order_attack(u, nearest)
 
 
+## The nearest enemy of `u` its side has spotted: known position, so the
+## automatic opponent never tracks a mech it has never seen.
 static func nearest_enemy(b: Battle, u: SimUnit) -> SimUnit:
 	var best: SimUnit = null
 	var best_d := INF
 	for e in b.units:
-		if e.destroyed or e.side == u.side:
+		if e.destroyed or e.side == u.side or not b.is_spotted(u.side, e):
 			continue
 		var d := u.position.distance_squared_to(e.position)
 		if d < best_d:

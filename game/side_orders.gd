@@ -1,8 +1,8 @@
 class_name SideOrders
 extends RefCounted
 ## AutoOrders (sim/auto_orders.gd) for one side only, so the player's side is
-## left to the player. Same rule: attack the nearest living enemy, switching
-## when another is strictly nearer, keeping the target on a tie.
+## left to the player. Same rule: attack the nearest spotted living enemy,
+## switching when another is strictly nearer, keeping the target on a tie.
 
 
 static func apply(b: Battle, side: int) -> void:
