@@ -29,6 +29,10 @@ extends Node3D
 
 var camera: Camera3D = null
 
+## Optional ground with `height_at(x, z)`: the focus point sits on it, so the
+## camera stays above hills instead of at y = 0.
+var ground: Object = null
+
 ## Screen-space UI region (e.g. bottom CommandBar) where edge scrolling must not trigger.
 var excluded_screen_rect := Rect2()
 var edge_scroll_paused := false
@@ -224,11 +228,12 @@ func pan_local(local_xz: Vector2) -> void:
 
 
 func set_focus(xz: Vector2) -> void:
-	position = Vector3(
-		clampf(xz.x, bounds_min.x, bounds_max.x),
-		0.0,
-		clampf(xz.y, bounds_min.y, bounds_max.y)
-	)
+	var x := clampf(xz.x, bounds_min.x, bounds_max.x)
+	var z := clampf(xz.y, bounds_min.y, bounds_max.y)
+	var y := 0.0
+	if ground != null and ground.has_method("height_at"):
+		y = maxf(float(ground.height_at(x, z)), 0.0)
+	position = Vector3(x, y, z)
 	_sync_transform()
 
 

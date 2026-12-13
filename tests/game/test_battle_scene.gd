@@ -1,0 +1,189 @@
+extends TestCase
+## The playable battle: scene, command sink, damage on the models, pending
+## markers, and a full battle on the real terrain.
+
+const SCENE := "res://scenes/battle.tscn"
+
+
+func _make_scene(auto: bool = false) -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	var scene: Node = (load(SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	scene.both_auto = auto
+	tree.root.add_child(scene)
+	scene.start()
+	scene.runner.running = false
+	return scene
+
+
+func _free(node: Node) -> void:
+	if node != null and is_instance_valid(node):
+		node.get_parent().remove_child(node)
+		node.free()
+
+
+## Step the battle and draw it as a frame would, `seconds` of battle time.
+func _play(scene: Node, seconds: float) -> void:
+	for i in int(round(seconds * Battle.STEPS_PER_SECOND)):
+		if scene.runner.is_finished():
+			return
+		scene.runner.step_once()
+		scene._process(Battle.DT)
+		scene.effects.advance(Battle.DT)
+
+
+func test_scene_loads_and_steps_30_seconds() -> void:
+	var scene := _make_scene()
+	check(scene.runner.battle != null, "battle created")
+	check_eq(scene.runner.battle.units.size(), 8, "units")
+	check_eq(scene.displays.size(), 8, "one display per unit")
+	var fired := [0]
+	scene.runner.stepped.connect(func(events: Array[Dictionary]) -> void:
+		for e in events:
+			if e.type == "weapon_fired":
+				fired[0] += 1)
+	_play(scene, 30.0)
+	check(absf(scene.runner.battle.time() - 30.0) < 0.01 or scene.runner.is_finished(),
+		"30 s stepped, got %.2f" % scene.runner.battle.time())
+	check(fired[0] > 0, "weapons fired in 30 s")
+	# Every living unit's model stands where the battle says it is.
+	for u in scene.runner.battle.units:
+		var d: MechDisplay = scene.displays[u.id]
+		if not u.destroyed:
+			check(Vector2(d.position.x, d.position.z).distance_to(u.position) < 3.0, "%s placed" % u.definition.id)
+			check(absf(d.position.y - scene.runner.ground.height_at(d.position.x, d.position.z)) < 0.01,
+				"%s on the ground" % u.definition.id)
+	_free(scene)
+
+
+func test_units_start_on_dry_gentle_ground() -> void:
+	var scene := _make_scene()
+	for u in scene.runner.battle.units:
+		check(Deployment.is_good_ground(scene.runner.ground, u.position),
+			"%s starts on dry, gentle ground at %s" % [u.definition.id, u.position])
+	_free(scene)
+
+
+func test_side_two_option() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var scene: Node = (load(SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	scene.read_options(PackedStringArray(["--side=2", "--seed=11"]))
+	tree.root.add_child(scene)
+	scene.start()
+	scene.runner.running = false
+	check_eq(scene.player_side, 2, "side")
+	check_eq(scene.runner.auto_sides, [1] as Array[int], "side one on auto")
+	for uid in scene.view.get_squad_ids():
+		check_eq(scene.runner.battle.get_unit(uid).side, 2, "squad is side two")
+	_free(scene)
+
+
+func test_move_order_from_sink_moves_unit() -> void:
+	var scene := _make_scene()
+	var uid: int = scene.view.get_squad_ids()[0]
+	var u: SimUnit = scene.runner.battle.get_unit(uid)
+	var start := u.position
+	var goal := start + Vector2(-60.0, 0.0)
+	scene.sink.move([uid], Vector3(goal.x, 0.0, goal.y))
+	check_eq(u.order, SimUnit.Order.MOVE, "order reached the battle")
+	_play(scene, 5.0)
+	check(u.position.distance_to(goal) < start.distance_to(goal) - 20.0,
+		"unit moved toward goal: %s -> %s" % [start, u.position])
+	# Enemy units do not take the player's orders.
+	var enemy: SimUnit = null
+	for e in scene.runner.battle.units:
+		if e.side != scene.player_side:
+			enemy = e
+			break
+	var before := enemy.order_point
+	scene.sink.move([enemy.id], Vector3(0, 0, 0))
+	check(enemy.order != SimUnit.Order.MOVE or enemy.order_point == before, "enemy ignored")
+	_free(scene)
+
+
+func test_destroyed_arm_comes_off_model() -> void:
+	var scene := _make_scene()
+	var u: SimUnit = null
+	for v in scene.runner.battle.units:
+		if MechDisplay.model_exists(String(v.definition.id)):
+			u = v
+			break
+	check(u != null, "a unit with a model")
+	if u == null:
+		_free(scene)
+		return
+	var d: MechDisplay = scene.displays[u.id]
+	check(d.model.find_child("arm_left_upper", true, false) != null, "arm present before")
+	scene.runner.battle.damage_location(u, "arm_left", 1000.0)
+	_play(scene, 1.0)
+	check(u.is_part_destroyed("arm_left"), "arm destroyed in battle")
+	check(d.model.find_child("arm_left_upper", true, false) == null, "upper arm gone from model")
+	check(d.model.find_child("arm_left_lower", true, false) == null, "lower arm gone from model")
+	check(d.model.find_child("arm_right_upper", true, false) != null, "other arm kept")
+	check(scene.wreck_root.find_child("arm_left_upper", true, false) != null, "arm lies as wreckage")
+	# A destroyed leg loses the lower leg and foot.
+	scene.runner.battle.damage_location(u, "leg_right", 1000.0)
+	_play(scene, 0.5)
+	check(d.model.find_child("leg_right_foot", true, false) == null, "foot gone")
+	# Armour gone scorches the location's parts.
+	scene.runner.battle.damage_location(u, "arm_right", u.armour["arm_right"])
+	_play(scene, 0.1)
+	var arm := d.model.find_child("arm_right_upper", true, false) as MeshInstance3D
+	check(arm != null and arm.material_overlay != null, "armour-gone arm scorched")
+	# A destroyed mech collapses and stays.
+	scene.runner.battle.damage_location(u, "torso", 10000.0)
+	_play(scene, 3.0)
+	check(d.collapsed, "collapsed")
+	check(absf(d.body.rotation.x) > deg_to_rad(60.0), "lying down")
+	_free(scene)
+
+
+func test_pending_marker_only_without_model() -> void:
+	var scene := _make_scene()
+	for u in scene.runner.battle.units:
+		var d: MechDisplay = scene.displays[u.id]
+		var has_glb := MechDisplay.model_exists(String(u.definition.id))
+		check_eq(d.has_model, has_glb, "%s has_model" % u.definition.id)
+		check_eq(d.body.get_node_or_null("PendingMarker") == null, has_glb, "%s pending marker" % u.definition.id)
+	# A unit whose id has no model at all shows the marker with its name.
+	var data := preload("res://data/loader.gd").load_all()
+	var def: Dictionary = (data.units["light_01"] as Dictionary).duplicate(true)
+	def["id"] = "no_such_mech_01"
+	def["display_name"] = "Test Walker"
+	var b := Battle.new(1, data.weapons)
+	var u := b.add_unit(def, 1, Vector2.ZERO)
+	var d := MechDisplay.new()
+	scene.add_child(d)
+	d.setup(u, b.ground, scene.wreck_root)
+	check(not d.has_model, "no model")
+	var label := d.body.get_node_or_null("PendingMarker/PendingLabel") as Label3D
+	check(label != null and "MODEL PENDING" in label.text and "Test Walker" in label.text,
+		"pending label names the unit")
+	var light := MechDisplay.new()
+	scene.add_child(light)
+	var u2 := b.add_unit(data.units["light_01"], 1, Vector2(50, 0))
+	light.setup(u2, b.ground, scene.wreck_root)
+	check(light.has_model and light.body.get_node_or_null("PendingMarker") == null, "light_01 has its model")
+	_free(scene)
+
+
+func test_auto_battle_on_terrain_reaches_result() -> void:
+	var runner := BattleRunner.new()
+	var both: Array[int] = [1, 2]
+	check(runner.setup(3, both, TerrainGround.new()), "setup")
+	runner.running = false
+	var got := []
+	runner.finished.connect(func(r: Dictionary) -> void: got.append(r))
+	runner.advance(BattleRunner.MAX_SECONDS)
+	check(runner.is_finished(), "battle finished")
+	check_eq(got.size(), 1, "finished once")
+	if not got.is_empty():
+		check(int(got[0].winner) in [0, 1, 2], "winner")
+		check(got[0].reason != "time limit", "decided before the time limit: %s" % got[0].reason)
+		var alive := 0
+		for u in runner.battle.units:
+			if not u.destroyed:
+				alive += 1
+		check_eq((got[0].survivors as Array).size(), alive, "survivors listed")
+	runner.free()
