@@ -31,10 +31,12 @@ const FIRE_ARC := deg_to_rad(30.0)
 ## Heat events fire when heat crosses these fractions of heat capacity.
 const HEAT_THRESHOLDS: Array[float] = [0.5, 0.75, 1.0]
 
-## Line of sight sampling step in metres along the shot line: at most ~20
-## height samples for the longest weapon range (kiln_cannon, 950 m), so the
-## per-step cost stays small.
+## Line of sight sampling: the ground is sampled every LOS_STEP metres, and
+## at least LOS_SAMPLES times along every shot line, so a ridge can never
+## hide between samples (the shipped terrain has ridges narrower than one
+## 48 m step, and shots shorter than two steps are sampled too).
 const LOS_STEP := 48.0
+const LOS_SAMPLES := 16
 ## How far along the shot line the first sample sits (metres), and the margin
 ## above ground it must clear: the shooter's and target's own bodies and the
 ## ground right at their feet must not block their own shot.
@@ -205,13 +207,17 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 				if to_t.length() > engage + ENGAGE_TOLERANCE or not hittable:
 					goal = t.position
 					has_goal = true
-					# Closing to fire. In range but unable to hit (line of
-					# sight blocked, no spotted indirect option): walk the
-					# whole way, hoping to find a firing position. Out of
-					# range: stop at the engage range, the distance the
-					# weapons are meant to fire from, so the walk does not
-					# overshoot a weapon's minimum range.
-					stop_short = 0.0 if (not hittable and _in_weapon_range(u, t)) else engage
+					# Closing to fire. Out of range: stop at the engage range,
+					# the distance the weapons are meant to fire from. In
+					# range but unable to hit (line of sight blocked, no
+					# spotted indirect option): walk the whole way, hoping to
+					# find a firing position, but never closer than the
+					# weapons' minimum range: driving into a weapon's dead
+					# zone cannot open a shot.
+					if to_t.length() > engage + ENGAGE_TOLERANCE:
+						stop_short = engage
+					else:
+						stop_short = _min_reach(u)
 
 	var remaining := 0.0
 	var target_speed := 0.0
@@ -283,11 +289,14 @@ func _can_fire_at(u: SimUnit, t: SimUnit) -> bool:
 	if dist > 1e-4 and absf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI)) > FIRE_ARC:
 		return false
 	var los := has_los(u, t)
-	var spotted_t := is_spotted(u.side, t)
 	for i in u.active_weapons():
 		var w: Dictionary = u.weapon_defs[i]
 		if bool(w.get("indirect", false)):
-			if spotted_t:
+			# An indirect weapon needs the target spotted by the side and
+			# within its own range: a remembered spot outside the rack's
+			# envelope is no shot at all.
+			var hi := float(w.max_range)
+			if is_spotted(u.side, t) and (dist <= hi or (dist <= hi + ENGAGE_TOLERANCE and los)):
 				return true
 		elif los:
 			# Same tolerance as the firing code's _range_for: a target just
@@ -304,53 +313,84 @@ func _can_fire_at(u: SimUnit, t: SimUnit) -> bool:
 
 # --- line of sight and spotting ------------------------------------------
 
-## The firer's eye: the cockpit, COCKPIT_HEIGHT_FRACTION of the unit's size
-## (top speed, the only size number the sim reads) above its feet.
+## The firer's eye: the cockpit, COCKPIT_HEIGHT_FRACTION of the unit's
+## standing height (its class height, the same number the models are built
+## at) above its feet.
 func eye_of(u: SimUnit) -> Vector3:
-	return u.position_3d() + Vector3.UP * SimUnit.COCKPIT_HEIGHT_FRACTION * u.max_speed
+	return u.position_3d() + Vector3.UP * SimUnit.COCKPIT_HEIGHT_FRACTION * SimUnit.CLASS_HEIGHT.get(
+		String(u.definition.get("class", "")), SimUnit.DEFAULT_HEIGHT)
 
 ## True if a direct-fire shot from `shooter` to `target` has a clear line:
-## the straight line from the firer's cockpit (COCKPIT_HEIGHT_FRACTION of its
-## height above its feet) to the target's centre mass (its ground height) is
-## clear of the ground. Ground.height_at is sampled every LOS_STEP metres:
-## cheap, and finer than any hill the terrain generator makes. Water never
-## blocks (it is not height) and units never block.
+## the straight line from the firer's cockpit to the target's centre mass
+## (half its standing height) is clear of the ground. Ground.height_at is
+## sampled every LOS_STEP metres and at least LOS_SAMPLES times: cheap, and
+## fine enough that no ridge of the shipped terrain hides between samples.
+## Water never blocks (it is not height) and units never block.
 func has_los(shooter: SimUnit, target: SimUnit) -> bool:
 	var from := eye_of(shooter)
-	var to := target.position_3d()
+	var to := _centre_of_mass(target)
 	var flat := Vector2(to.x - from.x, to.z - from.z)
 	var length := flat.length()
-	if length < LOS_START + LOS_STEP:
-		return true  # point blank: nothing between to block
+	if length < LOS_START:
+		return true  # closer than the first sample: nothing between to block
 	var dir := flat / length
 	var climb := to.y - from.y
-	var count := int(ceil((length - LOS_START) / LOS_STEP))
+	var count := maxi(int(ceil((length - LOS_START) / LOS_STEP)), LOS_SAMPLES)
 	for i in range(1, count):
 		# Samples from LOS_START along the line to just short of the target.
 		var d := LOS_START + float(i) * (length - LOS_START) / float(count)
 		var p := Vector2(from.x + dir.x * d, from.z + dir.y * d)
 		var ray_y := from.y + climb * d / length
-		var h := float(ground.height_at(p.x, p.y))
-		if h > ray_y + LOS_MARGIN:
+		if float(ground.height_at(p.x, p.y)) > ray_y + LOS_MARGIN:
 			return false
 	return true
 
-## True if the target is within the max range of at least one of the unit's
-## weapons (the unit is close enough that its guns could reach, whatever the
-## line of sight says).
-func _in_weapon_range(u: SimUnit, t: SimUnit) -> bool:
-	var dist := t.position.distance_to(u.position)
+## The target's centre of mass: half its standing height above its feet.
+func _centre_of_mass(u: SimUnit) -> Vector3:
+	return Vector3(u.position.x, u.height + 0.5 * SimUnit.CLASS_HEIGHT.get(
+		String(u.definition.get("class", "")), SimUnit.DEFAULT_HEIGHT), u.position.y)
+
+## Closest distance at which at least one working weapon of `u` can reach
+## `t`: the smallest of the weapons' minimum ranges. Used so a walk to an
+## unreachable target never drives inside every weapon's dead zone.
+func _min_reach(u: SimUnit) -> float:
+	var best := 0.0
+	var first := true
 	for i in u.active_weapons():
-		if dist <= float(u.weapon_defs[i].max_range):
-			return true
-	return false
+		if first:
+			best = float(u.weapon_defs[i].min_range)
+			first = false
+		else:
+			best = minf(best, float(u.weapon_defs[i].min_range))
+	return best
 
 ## True if `side` has `target` spotted: a living unit of the side has seen it
 ## (line of sight within SENSOR_RANGE) at some point since it appeared.
-## Sight is remembered: losing sight does not unspot, so indirect fire keeps
-## working while a spotter is destroyed or moves off. The cache is `spotted`.
+## Sight is remembered: losing sight does not unspot, so the display keeps
+## showing the enemy. The cache is `spotted`.
 func is_spotted(side: int, target: SimUnit) -> bool:
-	return (spotted.get(side, []) as Array).has(target.id)
+	return _spotted_valid(side, target) and (spotted.get(side, []) as Array).has(target.id)
+
+## True if a LIVING unit of `side` can see `target` right now: direct line of
+## sight within SENSOR_RANGE. Indirect fire needs this, not the remembered
+## `spotted` set: a dead or moved-off spotter must not keep a rack firing
+## blind through a hill.
+func has_sight(side: int, target: SimUnit) -> bool:
+	if target == null or not owns(target) or target.destroyed:
+		return false
+	for observer in units:
+		if observer.destroyed or observer.side != side:
+			continue
+		if observer.position.distance_to(target.position) > SimUnit.SENSOR_RANGE:
+			continue
+		if has_los(observer, target):
+			return true
+	return false
+
+## A side's own ids only: a unit from another battle can share an id with a
+## local one but is never in `spotted`.
+func _spotted_valid(side: int, target: SimUnit) -> bool:
+	return owns(target) and not target.destroyed
 
 ## Refresh spotting once per step, after movement and before firing: an enemy
 ## a living unit of the side can see within SENSOR_RANGE becomes spotted,
@@ -377,8 +417,10 @@ func _update_spotting() -> void:
 ## Under an attack order, fire every working, ready mount that has the target
 ## in range, once the target is inside FIRE_ARC of the heading. Direct-fire
 ## weapons also need line of sight. An indirect weapon (data flag `indirect`)
-## fires at a target its side has spotted even without line of sight, at
-## Accuracy.INDIRECT_PENALTY of the hit chance.
+## fires at a target its side has spotted even without line of sight, but
+## only while a living unit of the side can still see it (SimUnit.SENSOR_RANGE,
+## current sight), at Accuracy.INDIRECT_PENALTY of the hit chance. A rack
+## with a clear line of sight fires directly, at full accuracy.
 func _fire_unit(u: SimUnit) -> void:
 	if u.order != SimUnit.Order.ATTACK:
 		return
@@ -395,10 +437,21 @@ func _fire_unit(u: SimUnit) -> void:
 		var d := _range_for(w, dist)
 		var indirect := bool(w.get("indirect", false))
 		if indirect:
-			# Indirect fire needs no line of sight, but the target must be
-			# spotted by the firer's side: check now, the step's spotting
-			# pass ran before firing.
-			if not is_spotted(u.side, t):
+			var lo := float(w.min_range)
+			var hi := float(w.max_range)
+			# An indirect weapon fires at a target its side has spotted but
+			# cannot see. With a direct line of sight there is no spotter
+			# report to go by, so it fires as directly as any other weapon.
+			if los:
+				indirect = false
+			elif not has_sight(u.side, t):
+				# Indirect fire needs a living observer with current sight,
+				# not a remembered spot: check now, the step's spotting pass
+				# ran before firing.
+				continue
+			elif dist > hi or dist < lo:
+				# And within its own envelope: a remembered spot outside the
+				# rack's range is no shot at all.
 				continue
 		elif not los:
 			continue

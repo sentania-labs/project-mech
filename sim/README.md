@@ -78,8 +78,9 @@ unit with `push_error` and returns null.
   stands and turns to face it. If nothing it carries can hit the target
   from where it stands (line of sight blocked, and no spotted indirect
   option), it walks the whole way instead of holding at engage range
-  unable to shoot; out of range but with a clear path it still stops at
-  the engage range, so a walk never overshoots a weapon's minimum range.
+  unable to shoot; the walk stops at engage range, or at the largest
+  weapon minimum range when that is farther, so it never drives into a
+  weapon's dead zone.
 - Each step, a unit under an attack order whose target is within
   `Battle.FIRE_ARC` (30°) of its heading fires every mount that is working
   (its location not destroyed), ready (reloaded, unit not overheated, per
@@ -102,22 +103,29 @@ unit with `push_error` and returns null.
 
 - `battle.has_los(shooter, target)` samples `ground.height_at` every
   `Battle.LOS_STEP` (48 m) along the line from the firer's eye to the
-  target's centre mass. The eye is the unit's ground height plus
-  `SimUnit.COCKPIT_HEIGHT_FRACTION` (0.8) x its top speed, the only size
-  number the sim reads. Sampling starts `Battle.LOS_START` (6 m) out and
-  stops short of the target; the ground blocks only when more than
-  `Battle.LOS_MARGIN` (2 m) above the line. Water and units never block.
+  target's centre mass, at least `Battle.LOS_SAMPLES` (16) times so a ridge
+  cannot hide between samples. The eye is the unit's ground height plus
+  `SimUnit.COCKPIT_HEIGHT_FRACTION` (0.8) x its class height
+  (`SimUnit.CLASS_HEIGHT`), the same heights the models are built at; the
+  target is taken at half its class height. Sampling starts
+  `Battle.LOS_START` (6 m) out and stops short of the target; the ground
+  blocks only when more than `Battle.LOS_MARGIN` (2 m) above the line.
+  Water and units never block.
 - Direct fire (`kind` ballistic or energy) needs line of sight. A weapon
   with `"indirect": true` (missile racks only; the loader enforces it)
   needs no line of sight but the target must be **spotted** by the
-  firer's side, and its hit chance carries `Accuracy.INDIRECT_PENALTY`
-  (0.6).
+  firer's side and inside the rack's own max range, and its hit chance
+  carries `Accuracy.INDIRECT_PENALTY` (0.6) while the shot is blind. A rack
+  with a clear line of sight fires at full accuracy.
 - Spotting: every step, after movement and before firing, a living unit of
   a side spots an enemy within `SimUnit.SENSOR_RANGE` (800 m) it has line
   of sight to. The spot is remembered: losing sight never unspots, and a
   destroyed unit spots nothing new. `battle.spotted` maps side to the
   array of spotted unit ids; `battle.is_spotted(side, unit)` reads it.
-  Each new spot emits a `spotted` event.
+  Each new spot emits a `spotted` event. Blind indirect fire needs more:
+  `battle.has_sight(side, unit)` is true while a **living** unit of the
+  side can see the target right now, so a dead or moved-off spotter stops
+  the rack.
 - The display follows the same rule: enemy mechs and minimap dots appear
   only once the player's side has spotted them (`UnitView.is_spotted`).
 
