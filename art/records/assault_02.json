@@ -41,8 +41,8 @@
     "recipe": "tools/art/assault_02_cuts.json",
     "blender_version": "5.2.3 LTS",
     "file": "mechs/assault_02/assault_02.glb",
-    "bytes": 1651396,
-    "triangle_count": 34234,
+    "bytes": 1670048,
+    "triangle_count": 33838,
     "parts": 12,
     "texture": {
       "format": "JPEG",
@@ -50,7 +50,7 @@
       "height": 2048,
       "sha256": "ee91958dabf80fdd3a931efbb175aee4b304701102a8dcc550ad5db53add73ed"
     },
-    "sha256": "f81d38d4215fea1ad6d03bc02cd7124244822bf57c2239a29b38f4750107fd67",
+    "sha256": "6b22f60ea959d343218f8160dddb56d976311e629009de3e692028cf311885ac",
     "rest_pose": "Neutral, feet level and side by side."
   }
 }

@@ -41,8 +41,8 @@
     "recipe": "tools/art/medium_01_cuts.json",
     "blender_version": "5.2.3 LTS",
     "file": "mechs/medium_01/medium_01.glb",
-    "bytes": 1709284,
-    "triangle_count": 34499,
+    "bytes": 1671600,
+    "triangle_count": 33081,
     "parts": 12,
     "texture": {
       "format": "JPEG",
@@ -50,7 +50,7 @@
       "height": 2048,
       "sha256": "d64b160bceed3a2a733a864c19bc8ed3b2773df2e5a60d2f8bb3f5c8ec8bf39e"
     },
-    "sha256": "a2d2c6bee1b27e9d96c6e88bbc1ee5ca85e6b29e7bae381fb7c9df69472f0ee4",
+    "sha256": "28b17899f7e6f5d42b1d67e65608efe29558e54dae0639687bcee7f3a145cd13",
     "rest_pose": "Neutral, feet level and side by side."
   }
 }

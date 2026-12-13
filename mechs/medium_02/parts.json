@@ -54,9 +54,9 @@
       "name": "leg_left_lower",
       "parent": "leg_left_upper",
       "pivot": [
-        -1.261195,
-        3.311285,
-        -0.44144
+        -1.261013,
+        3.315662,
+        -0.449421
       ],
       "location": "leg_left"
     },
@@ -65,7 +65,7 @@
       "parent": "leg_left_lower",
       "pivot": [
         -1.57,
-        0.907667,
+        0.913879,
         0.1
       ],
       "location": "leg_left"

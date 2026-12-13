@@ -1,6 +1,6 @@
 extends Node3D
 
-## Select a capture angle with MECH_REVIEW_VIEW or press 1 through 6.
+## Select a capture angle with MECH_REVIEW_VIEW or press 1 through 7.
 ## The same scene works in the editor play window and the capture tool.
 const VIEWS := {
 	"front": Vector3(0, 0.15, -1),
@@ -9,6 +9,7 @@ const VIEWS := {
 	"overview": Vector3(-0.85, 0.84, -1),
 	"pose": Vector3(-1, 0.74, -1),
 	"pose-back": Vector3(1, 0.44, 1),
+	"top": Vector3(0, 1, 0.001),
 }
 
 @export var height: float = 8.0
@@ -20,6 +21,13 @@ const VIEWS := {
 
 
 func _ready() -> void:
+	if DisplayServer.get_name() != "headless":
+		_use_matte_textures()
+	var view := OS.get_environment("MECH_REVIEW_VIEW")
+	show_view(view if VIEWS.has(view) else "overview")
+
+
+func _use_matte_textures() -> void:
 	for node in _parts:
 		var part := node as MeshInstance3D
 		for surface in part.mesh.get_surface_count():
@@ -28,13 +36,11 @@ func _ready() -> void:
 				var matte := material.duplicate() as StandardMaterial3D
 				matte.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 				part.set_surface_override_material(surface, matte)
-	var view := OS.get_environment("MECH_REVIEW_VIEW")
-	show_view(view if VIEWS.has(view) else "overview")
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
-	if key != null and key.pressed and not key.echo and key.keycode >= KEY_1 and key.keycode <= KEY_6:
+	if key != null and key.pressed and not key.echo and key.keycode >= KEY_1 and key.keycode <= KEY_7:
 		show_view(String(VIEWS.keys()[key.keycode - KEY_1]))
 
 

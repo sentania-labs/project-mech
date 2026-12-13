@@ -12,7 +12,7 @@
       0.1
     ]
   },
-  "seam_rings": 6,
+  "seam_rings": 1,
   "cut_order": [
     "arm_left_upper",
     "arm_left_lower",
@@ -173,14 +173,15 @@
           0,
           0
         ],
-        "radius": 0.551,
-        "half_width": 0.608
+        "radius": 0.68,
+        "half_width": 0.66
       },
       "split_point": [
         -7.21,
         10.78,
         4.4
-      ]
+      ],
+      "seam_reach": 1.0064
     },
     {
       "name": "leg_left_upper",
@@ -260,13 +261,34 @@
           0,
           0
         ],
-        "radius": 0.627,
-        "half_width": 0.855
+        "radius": 0.72,
+        "half_width": 0.91
       },
       "split_point": [
         -5.72,
         2.06,
         3.72
+      ],
+      "socket": {
+        "radius": 0.72,
+        "half_width": 0.78
+      },
+      "seam_reach": 1.3468,
+      "joint_covers": [
+        {
+          "center": [
+            -5.72,
+            1.12,
+            3.31
+          ],
+          "axis": [
+            0,
+            0.23,
+            1
+          ],
+          "radius": 0.56,
+          "half_width": 0.78
+        }
       ]
     },
     {
@@ -444,13 +466,34 @@
           0,
           0
         ],
-        "radius": 0.627,
-        "half_width": 0.855
+        "radius": 0.77,
+        "half_width": 0.91
       },
       "split_point": [
         4.52,
         2.05,
         1.89
+      ],
+      "socket": {
+        "radius": 0.77,
+        "half_width": 0.8
+      },
+      "seam_reach": 1.3468,
+      "joint_covers": [
+        {
+          "center": [
+            4.52,
+            1.08,
+            1.56
+          ],
+          "axis": [
+            0,
+            0.21,
+            1
+          ],
+          "radius": 0.58,
+          "half_width": 0.8
+        }
       ]
     }
   ],
@@ -496,5 +539,6 @@
         2.1431
       ]
     }
-  ]
+  ],
+  "clean_seams": true
 }

@@ -26,6 +26,7 @@ import sys
 
 import bpy
 from mathutils import Euler, Matrix, Vector
+from mathutils.kdtree import KDTree
 
 
 MAX_BYTES = 10_000_000
@@ -117,7 +118,18 @@ def trim_source_slivers(triangles, min_vertical_span, max_altitude):
     return kept
 
 
-def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels=False, connected_shells=()):
+def is_sliver(a, b, c, min_edge, max_aspect):
+    edge = max((a - b).length, (b - c).length, (c - a).length)
+    return edge > min_edge and (b - a).cross(c - a).length < max_aspect * edge * edge
+
+
+def in_box(point, bounds):
+    x, y, z = to_model(point)
+    return all(low <= value <= high for value, (low, high) in zip((x, y, z), bounds, strict=True))
+
+
+def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels=False, connected_shells=(),
+                        clean_seams=False):
     by_name = {part["name"]: part for part in parts}
     branches = defaultdict(list)
     joint_children = defaultdict(list)
@@ -215,8 +227,12 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels
             close = set()
             for index in frontier:
                 hub, reach = hinges[owners[index]]
-                if all((corner.position - hub).length <= reach for corner in triangles[index].corners):
-                    close.add(index)
+                points = [corner.position for corner in triangles[index].corners]
+                if not all((point - hub).length <= reach for point in points):
+                    continue
+                if clean_seams and is_sliver(*points, reach * 0.20, 0.16):
+                    continue
+                close.add(index)
             frontier = close
             if name.startswith("leg_") and name.endswith("_lower"):
                 foot = by_name[name.removesuffix("_lower") + "_foot"]
@@ -238,7 +254,8 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels
                     a = corners[edge_id].position
                     b = corners[(edge_id + 1) % 3].position
                     normal = (a - b).cross(hub - b)
-                    if max((a - hub).length, (b - hub).length) <= reach and normal.length_squared > 1e-16:
+                    clean_cap = not clean_seams or not is_sliver(a, b, hub, reach * 0.45, 0.14)
+                    if clean_cap and max((a - hub).length, (b - hub).length) <= reach and normal.length_squared > 1e-16:
                         caps.append((b, a, hub))
                     break
         surfaces[name] = (sorted(group), sorted(extras), caps)
@@ -319,7 +336,7 @@ def rejoin_cut_fragments(groups, owners, neighbors):
         groups[target].update(component)
 
 
-def add_bearing(vertices, faces, uvs, normals, axis, radius, half_width):
+def add_bearing(vertices, faces, uvs, normals, axis, radius, half_width, center=None):
     """A stepped, bevelled barrel centred on the rotation axis."""
     axial = to_blender(axis).normalized()
     radial = axial.orthogonal().normalized()
@@ -336,10 +353,9 @@ def add_bearing(vertices, faces, uvs, normals, axis, radius, half_width):
         for step in range(sides if width else 1):
             angle = math.tau * step / sides
             ring.append(len(vertices))
-            vertices.append(
-                axial * (half_width * depth)
-                + (radial * math.cos(angle) + tangent * math.sin(angle)) * (radius * width)
-            )
+            point = axial * (half_width * depth)
+            point += (radial * math.cos(angle) + tangent * math.sin(angle)) * (radius * width)
+            vertices.append(point if center is None else point + center)
         rings.append(ring)
     for near, far in zip(rings, rings[1:]):
         for step in range(sides):
@@ -375,8 +391,17 @@ def add_panel(panel, pivot, vertices, faces, uvs, normals):
     first = len(vertices)
     for offset, shrink in [(-depth, 1.0), (-depth * 0.45, 1.0), (0.0, 0.88)]:
         for x, y in outline:
-            z = center_z + pitch_x * x * shrink + pitch_y * y * shrink + offset * facing
-            vertices.append(to_blender([center_x + x * shrink, center_y + y * shrink, z]) - pivot)
+            u, v = x * shrink, y * shrink
+            w = pitch_x * u + pitch_y * v + offset * facing
+            if panel.get("up", False):
+                point = [center_x + u, center_y + w, center_z - v]
+            elif panel.get("left", False):
+                point = [center_x - w, center_y + v, center_z + u]
+            elif panel.get("right", False):
+                point = [center_x + w, center_y + v, center_z - u]
+            else:
+                point = [center_x + u, center_y + v, center_z + w]
+            vertices.append(to_blender(point) - pivot)
     count = len(outline)
     panel_faces = []
     for ring in range(2):
@@ -395,16 +420,84 @@ def add_panel(panel, pivot, vertices, faces, uvs, normals):
         normals.extend([normal] * len(face))
 
 
-def create_mesh(part, triangles, surface, bearing_material, details):
+def near_main_faces(vertices, faces, skin_face_count, gap):
+    """Keep the main shell and components connected to it across small seams."""
+    incident = defaultdict(set)
+    face_keys = []
+    for index, face in enumerate(faces):
+        keys = {tuple(round(value, 4) for value in vertices[i]) for i in face}
+        face_keys.append(keys)
+        for key in keys:
+            incident[key].add(index)
+    unvisited = set(range(len(faces)))
+    components = []
+    while unvisited:
+        start = unvisited.pop()
+        pending = [start]
+        component = {start}
+        keys = set()
+        while pending:
+            for key in face_keys[pending.pop()] - keys:
+                keys.add(key)
+                added = incident[key] & unvisited
+                unvisited.difference_update(added)
+                component.update(added)
+                pending.extend(added)
+        components.append((component, keys))
+    # Joint fittings can have more faces than low-detail armor. Seed the
+    # search on the retained source shell, not a generated bearing.
+    components.sort(
+        key=lambda entry: (sum(index < skin_face_count for index in entry[0]), len(entry[0])),
+        reverse=True,
+    )
+    kept, main = components.pop(0)
+    while components:
+        tree = KDTree(len(main))
+        for index, point in enumerate(main):
+            tree.insert(point, index)
+        tree.balance()
+        near = []
+        for component, keys in components:
+            if any(tree.find(point)[2] <= gap for point in keys):
+                kept.update(component)
+                near.append((component, keys))
+        if not near:
+            break
+        for component, keys in near:
+            main.update(keys)
+            components.remove((component, keys))
+    return kept
+
+
+def create_mesh(part, triangles, surface, bearing_material, details, sockets, clean_height, paint):
     name = part["name"]
     pivot = to_blender(part["pivot"])
     vertices, faces, uvs, normals, materials = [], [], [], [], []
     vertex_indices = {}
     face_indices = set()
     core, band, caps = surface
+    trim_boxes = part.get("trim_boxes", ())
+    trim_tips = part.get("trim_tips", ())
+    seam_trim = part.get("seam_trim", ())
     for inset, indices in ((0.0, core), (SEAM_CLEARANCE, band)):
         for index in indices:
             tri = triangles[index]
+            if trim_boxes and any(in_box(tri.center, bounds) for bounds in trim_boxes):
+                continue
+            if trim_tips and any(
+                in_box(corner.position, bounds) for bounds in trim_tips for corner in tri.corners
+            ):
+                continue
+            if clean_height and not part.get("keep_skin", False) and (name != "torso" or tri.center.z < clean_height * 0.77):
+                corners = [corner.position for corner in tri.corners]
+                if is_sliver(*corners, clean_height * 0.089, 0.065):
+                    continue
+                if any(
+                    in_box(tri.center, region["bounds"])
+                    and is_sliver(*corners, region["min_edge"], region["max_aspect"])
+                    for region in seam_trim
+                ):
+                    continue
             face = []
             for corner in tri.corners:
                 vertex = corner.position - pivot - inset * corner.normal
@@ -422,8 +515,14 @@ def create_mesh(part, triangles, surface, bearing_material, details):
                 uvs.append(corner.uv)
                 normals.append(corner.normal)
             faces.append(face)
-            materials.append(tri.material)
+            material = tri.material
+            for bounds, replacement in paint:
+                if in_box(tri.center, bounds):
+                    material = replacement
+                    break
+            materials.append(material)
 
+    skin_face_count = len(faces)
     for a, b, hub in caps:
         first = len(vertices)
         vertices.extend([a - pivot, b - pivot, hub - pivot])
@@ -436,10 +535,42 @@ def create_mesh(part, triangles, surface, bearing_material, details):
         bearing = part["bearing"]
         add_bearing(vertices, faces, uvs, normals, bearing["axis"], bearing["radius"], bearing["half_width"])
         materials.extend([bearing_material] * (len(faces) - joint_start))
+    for socket in sockets:
+        start = len(faces)
+        axis = socket["bearing"]["axis"]
+        center = to_blender(socket["pivot"]) - pivot
+        extension = socket["socket"]
+        center += to_blender(extension.get("offset", [0, 0, 0]))
+        add_bearing(vertices, faces, uvs, normals, axis, extension["radius"], extension["half_width"], center)
+        materials.extend([bearing_material] * (len(faces) - start))
+    for support in part.get("joint_covers", []):
+        start = len(faces)
+        center = to_blender(support["center"]) - pivot
+        add_bearing(
+            vertices, faces, uvs, normals, support["axis"], support["radius"], support["half_width"], center,
+        )
+        materials.extend([bearing_material] * (len(faces) - start))
     for panel, material in details:
         start = len(faces)
         add_panel(panel, pivot, vertices, faces, uvs, normals)
         materials.extend([material] * (len(faces) - start))
+
+    if clean_height:
+        kept = near_main_faces(vertices, faces, skin_face_count, clean_height * 0.012)
+        loops = []
+        at = 0
+        for index, face in enumerate(faces):
+            if index in kept:
+                loops.extend(range(at, at + len(face)))
+            at += len(face)
+        used = sorted({vertex for index in kept for vertex in faces[index]})
+        remap = {vertex: index for index, vertex in enumerate(used)}
+        print(f"{name}: pruned {len(faces) - len(kept)} disconnected faces")
+        faces = [[remap[vertex] for vertex in faces[index]] for index in sorted(kept)]
+        vertices = [vertices[index] for index in used]
+        materials = [materials[index] for index in sorted(kept)]
+        uvs = [uvs[index] for index in loops]
+        normals = [normals[index] for index in loops]
 
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
@@ -467,6 +598,22 @@ def rotate_mesh(mesh, rotation):
     normals = [rotation @ corner.vector for corner in mesh.corner_normals]
     mesh.transform(rotation.to_4x4())
     mesh.normals_split_custom_set(normals)
+
+
+def widen_barrel(mesh, pivot, barrel):
+    """Widen the original barrel geometry around its axis, blending at the receiver."""
+    origin = to_blender(barrel["start"]) - pivot
+    travel = to_blender(barrel["end"]) - to_blender(barrel["start"])
+    axial = travel.normalized()
+    for vertex in mesh.vertices:
+        offset = vertex.co - origin
+        along = offset.dot(axial)
+        blend = min(1.0, max(0.0, along / barrel["blend_length"]))
+        radial = offset - axial * along
+        vertex.co += radial * (blend * (barrel["factor"] - 1.0))
+    # The old normals described the undistorted metal panels.
+    mesh.normals_split_custom_set([(0, 0, 0)] * len(mesh.loops))
+    mesh.update()
 
 
 def bake_neutral_stance(parts, meshes, stance):
@@ -523,33 +670,51 @@ def main():
     triangles = read_surface(args.source, settings["height"], settings["yaw"], settings["ground_center"])
     if "trim_slivers" in settings:
         triangles = trim_source_slivers(triangles, *settings["trim_slivers"])
+    if trim_boxes := settings.get("trim_boxes", []):
+        triangles = [tri for tri in triangles if not any(in_box(tri.center, box) for box in trim_boxes)]
     parts = recipe["parts"]
+    clean_height = settings["height"] if recipe.get("clean_seams", False) else 0.0
     surfaces = build_part_surfaces(
         triangles, parts, recipe["cut_order"], recipe["seam_rings"],
         preserve_panels=recipe.get("preserve_panels", False),
         connected_shells=recipe.get("connected_shells", ()),
+        clean_seams=bool(clean_height),
     )
 
     # Remove the import after reading its surface and retaining the texture material.
     for obj in list(bpy.context.scene.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
-    bearing = solid_material("Mechanical joints", (0.048, 0.042, 0.036), 0.65, 0.48)
+    if clean_height:
+        bearing = solid_material("Mechanical joints", (0.078, 0.068, 0.056), 0.24, 0.60)
+    else:
+        bearing = solid_material("Mechanical joints", (0.048, 0.042, 0.036), 0.65, 0.48)
     housing = solid_material("Launcher breech", (0.14, 0.12, 0.085), 0.25, 0.75)
+    armor = solid_material("Replacement armor plate", (0.23, 0.19, 0.135), 0.22, 0.65)
     amber = solid_material("Amber nose light", (0.33, 0.12, 0.018), 0.0, 0.55)
     lamp = amber.node_tree.nodes.get("Principled BSDF")
     lamp.inputs["Emission Color"].default_value = (1, 0.30, 0.012, 1)
     lamp.inputs["Emission Strength"].default_value = 0.72
     details = defaultdict(list)
-    for key, material in (("pod_endplates", housing), ("nose_lenses", amber)):
+    sockets = defaultdict(list)
+    for part in parts:
+        if "socket" in part:
+            sockets[part["parent"]].append(part)
+    for key, material in (("pod_endplates", housing), ("nose_lenses", amber), ("armor_panels", armor)):
         for panel in recipe.get(key, []):
             details[panel.get("part", "torso")].append((panel, material))
+    paint = defaultdict(list)
+    for region in recipe.get("armor_paint", []):
+        paint[region["part"]].append((region["bounds"], armor))
     meshes = {
         part["name"]: create_mesh(
             part, triangles, surfaces[part["name"]], bearing, details[part["name"]],
+            sockets[part["name"]], clean_height, paint[part["name"]],
         )
         for part in parts
     }
     for part in parts:
+        if "barrel" in part:
+            widen_barrel(meshes[part["name"]], to_blender(part["pivot"]), part["barrel"])
         if "mesh_yaw" in part:
             yaw = math.radians(part["mesh_yaw"])
             rotate_mesh(meshes[part["name"]], Matrix.Rotation(yaw, 3, "Z"))

@@ -1,5 +1,6 @@
 extends TestCase
 
+const Review = preload("res://tools/art/mech_review.gd")
 const REQUIRED_PARTS := [
 	"pelvis", "torso", "arm_left_upper", "arm_left_lower",
 	"arm_right_upper", "arm_right_lower", "leg_left_upper", "leg_left_lower",
@@ -7,6 +8,10 @@ const REQUIRED_PARTS := [
 ]
 const LOCATIONS := ["head", "torso", "arm_left", "arm_right", "leg_left", "leg_right"]
 const FLOOR_TOLERANCE := 0.001
+# Meshes are in metres. Weld split normals/UVs at 0.1 mm and allow small
+# seams up to 1.5% of the mech's height between components.
+const WELD_GRID := 0.0001
+const ISLAND_GAP_RATIO := 0.015
 const HEIGHT_RANGES := {
 	"light": Vector2(7.0, 9.0),
 	"medium": Vector2(9.0, 12.0),
@@ -45,6 +50,15 @@ func test_assault_01_parts() -> void:
 
 func test_assault_02_parts() -> void:
 	_check_model("assault_02")
+
+
+func test_island_distance() -> void:
+	var faces := PackedVector3Array([
+		Vector3(0, 0, 0), Vector3(1, 0, 0), Vector3(0, 1, 0),
+		Vector3(1.04, 0, 0), Vector3(1.10, 0, 0), Vector3(1.04, 0.06, 0),
+		Vector3(4, 0, 0), Vector3(5, 0, 0), Vector3(4, 1, 0),
+	])
+	check_eq(_loose_islands(faces, 0.05), 1, "close seam stays connected and distant triangle fails")
 
 
 func _check_model(id: String) -> void:
@@ -120,6 +134,12 @@ func _check_model(id: String) -> void:
 	check(height >= height_range.x and height <= height_range.y,
 			"%s height %f m is outside the %s class" % [id, height, weight_class])
 	check(absf(model_lowest) < FLOOR_TOLERANCE, "%s geometry extends off the rest floor" % id)
+	if weight_class != "light":
+		for part_name in meshes:
+			var part_mesh: Mesh = meshes[part_name].mesh
+			var count := _loose_islands(part_mesh.get_faces(), height * ISLAND_GAP_RATIO)
+			check_eq(count, 0, "%s %s disconnected islands" % [id, part_name])
+		_check_review_sweep(folder + id + "_review.tscn", meshes.size() - 1)
 
 	for part_name in REQUIRED_PARTS:
 		check(part_name in names, "missing part entry %s" % part_name)
@@ -127,3 +147,110 @@ func _check_model(id: String) -> void:
 		check(part_name in REQUIRED_PARTS or part_name == "head", "unknown part %s" % part_name)
 	check_eq(meshes.size(), names.size(), "%s mesh count" % id)
 	model.free()
+
+
+func _check_review_sweep(path: String, expected_joints: int) -> void:
+	var scene := load(path) as PackedScene
+	check(scene != null, "%s review scene loads" % path)
+	if scene == null:
+		return
+	var review := scene.instantiate() as Review
+	check(review != null, "%s has the shared review script" % path)
+	if review == null:
+		return
+	(Engine.get_main_loop() as SceneTree).root.add_child(review)
+	var nodes := {}
+	for joint: String in review.joint_names():
+		nodes[joint] = review.find_child(joint, true, false) as Node3D
+	check_eq(nodes.size(), expected_joints, "%s moving joints" % path)
+	for joint: String in nodes:
+		for angle in [-45.0, 45.0]:
+			review.show_joint(joint, angle, false)
+			for name: String in nodes:
+				var node: Node3D = nodes[name]
+				var axis := Vector3.UP if name in ["torso", "head"] else Vector3.RIGHT
+				var expected := axis * deg_to_rad(angle) if name == joint else Vector3.ZERO
+				check(node.rotation.is_equal_approx(expected), "%s isolated %s at %s°" % [path, joint, angle])
+	review.free()
+
+
+func _root_of(parents: PackedInt32Array, vertex: int) -> int:
+	while parents[vertex] != vertex:
+		parents[vertex] = parents[parents[vertex]]
+		vertex = parents[vertex]
+	return vertex
+
+
+func _loose_islands(faces: PackedVector3Array, gap: float) -> int:
+	var lookup := {}
+	var points := PackedVector3Array()
+	var parents := PackedInt32Array()
+	var face_roots := PackedInt32Array()
+	for face in range(0, faces.size(), 3):
+		var anchor := -1
+		for corner in range(face, face + 3):
+			var point := faces[corner]
+			var key := Vector3i((point / WELD_GRID).round())
+			var index: int = lookup.get(key, -1)
+			if index < 0:
+				index = points.size()
+				lookup[key] = index
+				points.append(point)
+				parents.append(index)
+			var root := _root_of(parents, index)
+			if anchor < 0:
+				anchor = root
+			else:
+				parents[root] = anchor
+		face_roots.append(anchor)
+
+	var islands := {}
+	var sizes := {}
+	var main := -1
+	for anchor in face_roots:
+		var root := _root_of(parents, anchor)
+		sizes[root] = int(sizes.get(root, 0)) + 1
+		if sizes[root] > int(sizes.get(main, 0)):
+			main = root
+	for index in points.size():
+		var root := _root_of(parents, index)
+		if not islands.has(root):
+			islands[root] = PackedVector3Array()
+		islands[root].append(points[index])
+	if islands.size() <= 1:
+		return 0
+
+	var grid := {}
+	_add_to_grid(islands[main], gap, grid)
+	islands.erase(main)
+	while not islands.is_empty():
+		var attached: Array[int] = []
+		for root: int in islands:
+			if _touches_grid(islands[root], gap, grid):
+				attached.append(root)
+		if attached.is_empty():
+			break
+		for root in attached:
+			_add_to_grid(islands[root], gap, grid)
+			islands.erase(root)
+	return islands.size()
+
+
+func _add_to_grid(points: PackedVector3Array, gap: float, grid: Dictionary) -> void:
+	for point in points:
+		var cell := Vector3i((point / gap).floor())
+		if not grid.has(cell):
+			grid[cell] = PackedVector3Array()
+		grid[cell].append(point)
+
+
+func _touches_grid(points: PackedVector3Array, gap: float, grid: Dictionary) -> bool:
+	for point in points:
+		var cell := Vector3i((point / gap).floor())
+		for x in range(-1, 2):
+			for y in range(-1, 2):
+				for z in range(-1, 2):
+					for neighbor: Vector3 in grid.get(cell + Vector3i(x, y, z), []):
+						if point.distance_squared_to(neighbor) <= gap * gap:
+							return true
+	return false

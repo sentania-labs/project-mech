@@ -12,7 +12,7 @@
       0.28
     ]
   },
-  "seam_rings": 4,
+  "seam_rings": 1,
   "cut_order": [
     "arm_left_upper",
     "arm_left_lower",
@@ -149,13 +149,45 @@
           0,
           0
         ],
-        "radius": 0.406,
-        "half_width": 0.448
+        "radius": 0.5,
+        "half_width": 0.53
       },
       "split_point": [
         -4.24,
         8.07,
         1.67
+      ],
+      "seam_reach": 0.7844,
+      "barrel": {
+        "start": [
+          -4.4,
+          7.57,
+          -0.56
+        ],
+        "end": [
+          -4.82,
+          6.3,
+          -4.8
+        ],
+        "blend_length": 0.9,
+        "factor": 1.53
+      },
+      "keep_skin": true,
+      "joint_covers": [
+        {
+          "center": [
+            -4.63,
+            6.95,
+            -2.53
+          ],
+          "axis": [
+            -0.42,
+            -1.27,
+            -4.24
+          ],
+          "radius": 0.24,
+          "half_width": 2.06
+        }
       ]
     },
     {
@@ -311,6 +343,36 @@
             0
           ]
         }
+      ],
+      "trim_tips": [
+        [
+          [
+            3.55,
+            3.95
+          ],
+          [
+            8.82,
+            9.07
+          ],
+          [
+            0.05,
+            0.39
+          ]
+        ],
+        [
+          [
+            4.56,
+            5.33
+          ],
+          [
+            7.25,
+            7.6
+          ],
+          [
+            3.94,
+            4.38
+          ]
+        ]
       ]
     },
     {
@@ -333,13 +395,38 @@
           0,
           0
         ],
-        "radius": 0.406,
-        "half_width": 0.448
+        "radius": 0.54,
+        "half_width": 0.54
       },
       "split_point": [
         4.3,
         8.35,
         2.76
+      ],
+      "socket": {
+        "radius": 0.51,
+        "half_width": 0.48
+      },
+      "seam_reach": 0.7992,
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              2.86,
+              5.25
+            ],
+            [
+              7.66,
+              8.81
+            ],
+            [
+              0.46,
+              4.18
+            ]
+          ],
+          "min_edge": 0.4,
+          "max_aspect": 0.16
+        }
       ]
     },
     {
@@ -446,5 +533,61 @@
       ]
     }
   },
-  "preserve_panels": true
+  "preserve_panels": true,
+  "clean_seams": true,
+  "armor_paint": [
+    {
+      "part": "torso",
+      "bounds": [
+        [
+          -1.77,
+          0.89
+        ],
+        [
+          10.81,
+          11.98
+        ],
+        [
+          2.7,
+          4.24
+        ]
+      ]
+    }
+  ],
+  "armor_panels": [
+    {
+      "center": [
+        1.39,
+        9.82,
+        3.78
+      ],
+      "size": [
+        0.91,
+        1.87
+      ],
+      "slopes": [
+        0.04,
+        0.29
+      ],
+      "depth": 0.53,
+      "bevel": 0.14
+    },
+    {
+      "center": [
+        -2.0,
+        9.86,
+        3.67
+      ],
+      "size": [
+        0.91,
+        1.78
+      ],
+      "slopes": [
+        -0.1,
+        0.38
+      ],
+      "depth": 0.59,
+      "bevel": 0.13
+    }
+  ]
 }

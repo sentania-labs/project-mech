@@ -6,9 +6,13 @@
       0.01995802,
       -0.04280432
     ],
-    "center_on_pelvis": true
+    "center_on_pelvis": true,
+    "trim_slivers": [
+      1.72,
+      0.1
+    ]
   },
-  "seam_rings": 6,
+  "seam_rings": 1,
   "cut_order": [
     "arm_left_upper",
     "arm_left_lower",
@@ -31,7 +35,27 @@
         8.5,
         1.26
       ],
-      "location": "torso"
+      "location": "torso",
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              -0.57,
+              0.82
+            ],
+            [
+              9.89,
+              10.55
+            ],
+            [
+              -0.45,
+              0.6
+            ]
+          ],
+          "min_edge": 0.87,
+          "max_aspect": 0.3
+        }
+      ]
     },
     {
       "name": "torso",
@@ -55,7 +79,43 @@
         ],
         "radius": 1.045,
         "half_width": 0.722
-      }
+      },
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              2.14,
+              6.4
+            ],
+            [
+              10.0,
+              12.52
+            ],
+            [
+              -0.44,
+              4.38
+            ]
+          ],
+          "min_edge": 0.53,
+          "max_aspect": 0.17
+        }
+      ],
+      "joint_covers": [
+        {
+          "center": [
+            2.6,
+            12.02,
+            0.89
+          ],
+          "axis": [
+            1,
+            0,
+            0
+          ],
+          "radius": 0.91,
+          "half_width": 0.78
+        }
+      ]
     },
     {
       "name": "arm_left_upper",
@@ -174,13 +234,59 @@
           0,
           0
         ],
-        "radius": 0.893,
-        "half_width": 0.817
+        "radius": 1.05,
+        "half_width": 0.91
       },
       "split_point": [
         -3.3695999999999997,
         8.52,
         2.18
+      ],
+      "socket": {
+        "radius": 0.99,
+        "half_width": 0.91,
+        "offset": [
+          0.19,
+          0,
+          0
+        ]
+      },
+      "seam_reach": 1.554,
+      "joint_covers": [
+        {
+          "center": [
+            -5.66,
+            7.39,
+            1.93
+          ],
+          "axis": [
+            -2.43,
+            -2.29,
+            -0.47
+          ],
+          "radius": 0.73,
+          "half_width": 1.4
+        }
+      ],
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              -7.79,
+              -3.38
+            ],
+            [
+              7.31,
+              9.74
+            ],
+            [
+              -0.9,
+              3.83
+            ]
+          ],
+          "min_edge": 0.6,
+          "max_aspect": 0.15
+        }
       ]
     },
     {
@@ -203,15 +309,15 @@
           0,
           0
         ],
-        "radius": 0.779,
-        "half_width": 0.779
+        "radius": 0.87,
+        "half_width": 0.85
       },
       "split_point": [
         -7.11,
         6.23,
         1.71
       ],
-      "seam_reach": 2.53
+      "seam_reach": 1.2876
     },
     {
       "name": "leg_left_foot",
@@ -262,8 +368,8 @@
           0,
           0
         ],
-        "radius": 0.608,
-        "half_width": 0.741
+        "radius": 1.08,
+        "half_width": 1.04
       },
       "cut_parent": "pelvis",
       "split_point": [
@@ -320,6 +426,82 @@
             1
           ]
         }
+      ],
+      "socket": {
+        "radius": 1.18,
+        "half_width": 1.13,
+        "offset": [
+          -0.27,
+          0.1,
+          0.05
+        ]
+      },
+      "seam_reach": 1.5984,
+      "joint_covers": [
+        {
+          "center": [
+            3.64,
+            11.9,
+            1.65
+          ],
+          "axis": [
+            0.82,
+            -1.57,
+            -1.76
+          ],
+          "radius": 0.98,
+          "half_width": 1.52
+        }
+      ],
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              2.6,
+              6.38
+            ],
+            [
+              10.24,
+              12.61
+            ],
+            [
+              -1.22,
+              4.19
+            ]
+          ],
+          "min_edge": 0.55,
+          "max_aspect": 0.19
+        }
+      ],
+      "trim_tips": [
+        [
+          [
+            2.44,
+            4.72
+          ],
+          [
+            11.91,
+            13.55
+          ],
+          [
+            -1.05,
+            0.37
+          ]
+        ],
+        [
+          [
+            5.29,
+            7.3
+          ],
+          [
+            11.28,
+            12.48
+          ],
+          [
+            -1.68,
+            0.11
+          ]
+        ]
       ]
     },
     {
@@ -342,15 +524,45 @@
           0,
           0
         ],
-        "radius": 0.551,
-        "half_width": 0.608
+        "radius": 0.82,
+        "half_width": 0.79
       },
       "split_point": [
         4.22,
         11.05,
         0.74
       ],
-      "mesh_yaw": 31
+      "mesh_yaw": 31,
+      "socket": {
+        "radius": 0.77,
+        "half_width": 0.74,
+        "offset": [
+          -0.04,
+          0.12,
+          0.05
+        ]
+      },
+      "seam_reach": 1.2136,
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              2.25,
+              6.23
+            ],
+            [
+              9.98,
+              12.1
+            ],
+            [
+              -1.31,
+              3.31
+            ]
+          ],
+          "min_edge": 0.55,
+          "max_aspect": 0.18
+        }
+      ]
     },
     {
       "name": "leg_right_upper",
@@ -401,15 +613,15 @@
           0,
           0
         ],
-        "radius": 0.779,
-        "half_width": 0.779
+        "radius": 0.87,
+        "half_width": 0.85
       },
       "split_point": [
         2.55,
         6.32,
         -1.78
       ],
-      "seam_reach": 2.54
+      "seam_reach": 1.2876
     },
     {
       "name": "leg_right_foot",
@@ -457,5 +669,6 @@
       ]
     }
   },
-  "preserve_panels": true
+  "preserve_panels": true,
+  "clean_seams": true
 }
