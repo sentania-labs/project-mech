@@ -122,11 +122,19 @@ func test_destroyed_arm_comes_off_model() -> void:
 	check(d.model.find_child("arm_left_lower", true, false) == null, "lower arm gone from model")
 	check(d.model.find_child("arm_right_upper", true, false) != null, "other arm kept")
 	check(scene.wreck_root.find_child("arm_left_upper", true, false) != null, "arm lies as wreckage")
-	# A destroyed leg stays on and the walker limps on it.
+	# A destroyed leg loses its lower leg and foot (they lie as wreckage); the
+	# thigh stays as a stump and the walker limps, posing empty stand-ins.
 	scene.runner.battle.damage_location(u, "leg_right", 1000.0)
 	_play(scene, 0.5)
-	check(d.model.find_child("leg_right_foot", true, false) != null, "leg kept for the limp")
+	check(d.model.find_child("leg_right_foot", true, false) == null, "foot came off")
+	check(d.model.find_child("leg_right_lower", true, false) == null, "lower leg came off")
+	check(d.model.find_child("leg_right_upper", true, false) != null, "thigh stump kept")
+	check(scene.wreck_root.find_child("leg_right_foot", true, false) != null, "foot lies as wreckage")
 	check(d.walker.is_leg_destroyed("right") and d.walker.is_limping(), "walker limps")
+	var fallen := scene.wreck_root.find_child("leg_right_lower", true, false) as Node3D
+	var at := fallen.global_position if fallen != null else Vector3.ZERO
+	_play(scene, 1.0)
+	check(fallen != null and fallen.global_position.distance_to(at) < 30.0, "the walker does not drag the fallen leg along")
 	# Armour gone scorches the location's parts.
 	scene.runner.battle.damage_location(u, "arm_right", u.armour["arm_right"])
 	_play(scene, 0.1)

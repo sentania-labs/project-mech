@@ -290,7 +290,8 @@ func _handle_left_click(screen_pos: Vector2, additive: bool = false) -> void:
 
 func _handle_right_click(screen_pos: Vector2) -> bool:
 	_prune_invalid_selection()
-	if _selected_ids.is_empty() or unit_view == null:
+	# No sink: nobody takes orders (spectating), so confirm none.
+	if _selected_ids.is_empty() or unit_view == null or command_sink == null:
 		return false
 
 	var ground_hit = project_screen_to_ground(screen_pos)
@@ -326,7 +327,7 @@ func _handle_right_click(screen_pos: Vector2) -> bool:
 
 func issue_stop_order() -> void:
 	_prune_invalid_selection()
-	if _selected_ids.is_empty():
+	if _selected_ids.is_empty() or command_sink == null:
 		return
 	if command_sink != null:
 		command_sink.stop(_selected_ids.duplicate())

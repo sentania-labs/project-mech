@@ -14,7 +14,10 @@ extends Node3D
 ## colour is a ring on the ground around the unit.
 
 const SIDE_COLOURS := {1: Color(0.22, 0.72, 1.0), 2: Color(1.0, 0.42, 0.12)}
-const WRECK_RING_COLOUR := Color(0.25, 0.25, 0.25, 0.7)
+const WRECK_RING_COLOUR := Color(0.2, 0.2, 0.2, 0.45)
+## Team marker over each living unit: constant size on screen, so far-off
+## units keep their colour when their ring is only a sliver.
+const MARKER_SIZE := 0.022
 const COLLAPSE_TIME := 1.7
 ## Ring segments and how far above the ground it floats.
 const RING_SEGMENTS := 48
@@ -39,6 +42,8 @@ var rig: Node3D
 var walker: MechWalker
 var model: Node3D
 var heading := 0.0
+## Top speed with one leg gone (m/s), from the battle's crawl rule.
+var crawl_speed := 0.0
 var pending_marker: Node3D
 ## part name -> MeshInstance3D, and the parts.json layout fields.
 var parts: Dictionary = {}
@@ -49,6 +54,11 @@ var lost_locations: Dictionary = {}
 var scorched_locations: Dictionary = {}
 var collapsed := false
 var _collapse_t := -1.0
+var _collapse_settle := Transform3D.IDENTITY
+## Which way the wreck fell (radians from straight ahead).
+var fall_turn := 0.0
+const FALL_DIRECTIONS: Array[float] = [0.0, PI, PI * 0.5, -PI * 0.5]
+var team_marker: MeshInstance3D
 var _ring: MeshInstance3D
 var _ring_material: StandardMaterial3D
 var _ring_at := Vector3(INF, INF, INF)
@@ -78,6 +88,7 @@ func setup(u: SimUnit, ground_provider: Object, wreckage: Node3D) -> void:
 	name = "Unit_%d_%s" % [unit_id, mech_id]
 	position = Vector3(u.position.x, float(ground.height_at(u.position.x, u.position.y)), u.position.y)
 	heading = u.heading
+	crawl_speed = u.max_speed * SimUnit.CRAWL_FACTOR
 	body = Node3D.new()
 	body.name = "Body"
 	add_child(body)
@@ -86,6 +97,7 @@ func setup(u: SimUnit, ground_provider: Object, wreckage: Node3D) -> void:
 	else:
 		_build_pending_marker()
 	_build_ring()
+	_build_team_marker()
 
 
 func _build_model() -> void:
@@ -247,6 +259,31 @@ func _build_ring() -> void:
 	add_child(_ring)
 
 
+func ring_width() -> float:
+	return clampf(radius * 0.3, 1.2, 2.6)
+
+
+func _build_team_marker() -> void:
+	team_marker = MeshInstance3D.new()
+	team_marker.name = "TeamMarker"
+	var tri := PrismMesh.new()
+	tri.size = Vector3(MARKER_SIZE, MARKER_SIZE * 0.85, 0.0001)
+	tri.left_to_right = 0.5
+	team_marker.mesh = tri
+	team_marker.scale = Vector3(1.0, -1.0, 1.0)  # point down at the unit
+	team_marker.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	var mat := StandardMaterial3D.new()
+	mat.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	mat.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
+	mat.fixed_size = true
+	mat.no_depth_test = true
+	mat.cull_mode = BaseMaterial3D.CULL_DISABLED
+	mat.albedo_color = SIDE_COLOURS.get(side, Color.WHITE)
+	team_marker.material_override = mat
+	team_marker.position = Vector3(0.0, height + 3.0, 0.0)
+	add_child(team_marker)
+
+
 func ring_colour() -> Color:
 	return _ring_material.albedo_color
 
@@ -304,7 +341,11 @@ func detach_roots(loc: String) -> Array[String]:
 			for n in parts:
 				if part_location[n] == loc and (part_parent[n] == null or part_location.get(part_parent[n], "") != loc):
 					out.append(n)
-		# Legs stay on: the walker drags a destroyed leg.
+		"leg_left", "leg_right":
+			# The thigh stays on as a stump for the walker's limp; the lower
+			# leg and foot come off.
+			if parts.has(loc + "_lower"):
+				out.append(loc + "_lower")
 		"head":
 			if parts.has("head"):
 				out.append("head")
@@ -317,7 +358,9 @@ func lose_location(loc: String) -> void:
 	if not has_model:
 		return
 	if loc in SimUnit.LEGS:
+		_leave_stand_ins(loc)
 		walker.set_leg_destroyed("left" if loc == "leg_left" else "right", true)
+		walker.drag_swing_factor = limp_drag_factor(crawl_speed)
 		for m in parts_at(loc):
 			m.material_overlay = wreck_material()
 	var i := 0
@@ -343,11 +386,44 @@ func lose_location(loc: String) -> void:
 		i += 1
 
 
+## Slowest drag swing (relative to a normal swing) for a slow crawl, and the
+## quickest for a fast one. The battle lets a light crawl at over 4 m/s: a
+## long drag there leaves the good foot out of reach and it has to hop.
+const LIMP_DRAG_SLOW := 2.2
+const LIMP_DRAG_FAST := 1.4
+
+
+static func limp_drag_factor(speed: float) -> float:
+	return lerpf(LIMP_DRAG_SLOW, LIMP_DRAG_FAST, clampf((speed - 1.5) / 2.5, 0.0, 1.0))
+
+
+## Before a leg's lower part and foot come off: empty nodes in their place for
+## the walker to keep posing (it limps on the stump), so it never moves the
+## wreckage.
+func _leave_stand_ins(loc: String) -> void:
+	var side := "left" if loc == "leg_left" else "right"
+	var lower := parts.get(loc + "_lower") as Node3D
+	var foot := parts.get(loc + "_foot") as Node3D
+	if lower == null or foot == null or not is_instance_valid(lower) or not is_instance_valid(foot):
+		return
+	var lower_stand := Node3D.new()
+	lower_stand.name = loc + "_lower_stump"
+	lower_stand.transform = lower.transform
+	lower.get_parent().add_child(lower_stand)
+	var foot_stand := Node3D.new()
+	foot_stand.name = loc + "_foot_stump"
+	foot_stand.transform = foot.transform
+	lower_stand.add_child(foot_stand)
+	walker.replace_leg_part(side, "lower", lower_stand)
+	walker.replace_leg_part(side, "foot", foot_stand)
+
+
 func collapse() -> void:
 	if collapsed:
 		return
 	collapsed = true
 	_collapse_t = 0.0
+	_collapse_settle = _settled_correction()
 	for m in body.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).material_overlay = wreck_material()
 	if pending_marker != null:
@@ -355,31 +431,67 @@ func collapse() -> void:
 		if label != null:
 			label.text = "MODEL PENDING\n%s (%s) - destroyed" % [display_name, mech_id]
 	_ring_material.albedo_color = WRECK_RING_COLOUR
+	team_marker.visible = false
 	_ring_at = Vector3(INF, INF, INF)
 
 
-## Topple forward about the front of the feet, then settle.
+## Topple forward about the front of the feet, easing into the settled pose.
 func _step_collapse(delta: float) -> void:
 	if _collapse_t < 0.0 or _collapse_t > COLLAPSE_TIME:
 		return
 	_collapse_t = minf(_collapse_t + delta, COLLAPSE_TIME)
 	var k := _collapse_t / COLLAPSE_TIME
-	var angle := deg_to_rad(84.0) * k * k
-	# Ground ahead of the unit decides how far it can go before it lies flat.
-	var pivot_dist := radius * 0.5
-	var lie := height * 0.18
-	var front: Vector3 = global_position + facing().z * -pivot_dist
-	var drop := float(ground.height_at(front.x, front.z)) - global_position.y
-	# Built in the unit's facing frame, then turned to its heading (the rig
-	# under the body already carries the heading).
-	var c := Transform3D.IDENTITY
-	c = c.translated_local(Vector3(0.0, drop * k, -pivot_dist))
-	c = c.rotated_local(Vector3.RIGHT, -angle)
-	c = c.translated_local(Vector3(0.0, -lie * k * k, pivot_dist))
-	var turn := Transform3D(facing(), Vector3.ZERO)
-	body.transform = turn * c * turn.affine_inverse()
+	body.transform = Transform3D.IDENTITY.interpolate_with(_collapse_settle, k * k) * collapse_pose(k)
 	if _collapse_t >= COLLAPSE_TIME:
 		_collapse_t = COLLAPSE_TIME + 1.0
+
+
+## Body transform `k` of the way through a fall about the edge of the feet,
+## toward `fall_turn` (radians from straight ahead: 0 forward, PI back, +-PI/2
+## to a side), on level ground (the settle then fits it to the terrain).
+func collapse_pose(k: float, turn_from_ahead: float = NAN) -> Transform3D:
+	if is_nan(turn_from_ahead):
+		turn_from_ahead = fall_turn
+	var angle := deg_to_rad(84.0) * k * k
+	var pivot_dist := radius * 0.5
+	var lie := height * 0.18
+	# Built in a frame facing the fall, then turned to the unit's heading (the
+	# rig under the body already carries the heading).
+	var c := Transform3D.IDENTITY
+	c = c.translated_local(Vector3(0.0, 0.0, -pivot_dist))
+	c = c.rotated_local(Vector3.RIGHT, -angle)
+	c = c.translated_local(Vector3(0.0, -lie * k * k, pivot_dist))
+	var turn := Transform3D(facing() * Basis(Vector3.UP, turn_from_ahead), Vector3.ZERO)
+	return turn * c * turn.affine_inverse()
+
+
+## Choose which way to fall and the correction (in this node's space) that
+## takes the fallen body from level ground onto the terrain: of falling
+## forward, back or to either side, the one that lies flattest on this
+## ground once settled (least buried, least held up on protruding parts).
+func _settled_correction() -> Transform3D:
+	if not is_inside_tree():
+		return Transform3D.IDENTITY
+	var saved := body.transform
+	var samples := WreckSettle.sample(body)
+	var here := Transform3D(Basis.IDENTITY, global_position)
+	var best := INF
+	var best_delta := Transform3D.IDENTITY
+	for turn_from_ahead in FALL_DIRECTIONS:
+		body.transform = collapse_pose(1.0, turn_from_ahead)
+		var world := WreckSettle.settle_delta(samples, ground, false)
+		var moved := PackedVector3Array()
+		for p in WreckSettle.world_points(samples):
+			moved.append(world * p)
+		var c := WreckSettle.clearances(moved, ground)
+		c.sort()
+		var score := c[int(c.size() * 0.1)] + 2.0 * maxf(0.0, -c[0])
+		if score < best:
+			best = score
+			best_delta = world
+			fall_turn = turn_from_ahead
+	body.transform = saved
+	return here.affine_inverse() * best_delta * here
 
 
 func _update_ring() -> void:
@@ -392,7 +504,7 @@ func _update_ring() -> void:
 	var im := _ring.mesh as ImmediateMesh
 	im.clear_surfaces()
 	var r_out := radius + 2.0
-	var r_in := r_out - 0.9
+	var r_in := r_out - (ring_width() if not collapsed else 0.6)
 	im.surface_begin(Mesh.PRIMITIVE_TRIANGLE_STRIP)
 	for i in RING_SEGMENTS + 1:
 		var a := TAU * i / RING_SEGMENTS

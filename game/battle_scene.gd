@@ -9,6 +9,17 @@ extends Node3D
 ##   --seed=N   / BATTLE_SEED=N   battle seed
 
 const FOLLOW_MIN_ZOOM := 50.0
+## Opening view of the player's squad.
+const SPAWN_FOCUS_BACK := 25.0
+const SPAWN_ZOOM := 125.0
+const SPAWN_PITCH := 42.0
+## The follow camera blends from "both of the fighting pair, seen side on"
+## (closer than FOLLOW_NEAR) to "behind side one's unit, its target ahead"
+## (farther than FOLLOW_FAR), so a pair closing in never makes it jump.
+const FOLLOW_NEAR := 250.0
+const FOLLOW_FAR := 400.0
+## How fast the follow camera eases toward its aim (per second).
+const FOLLOW_EASE := 1.3
 const FOLLOW_MAX_ZOOM := 230.0
 
 @export var player_side := 1
@@ -83,7 +94,8 @@ func start() -> void:
 	command_screen = CommandScreen.new()
 	command_screen.name = "CommandScreen"
 	add_child(command_screen)
-	command_screen.setup(view, sink, runner.ground)
+	# In auto mode the screen gets no sink: it shows state but confirms no orders.
+	command_screen.setup(view, null if both_auto else sink, runner.ground)
 
 	for u in runner.battle.units:
 		var d := MechDisplay.new()
@@ -113,12 +125,14 @@ func _setup_camera() -> void:
 	for uid in squad:
 		centre += runner.battle.get_unit(uid).position
 	centre /= maxi(1, squad.size())
-	# Look from behind the squad toward the enemy.
+	# Look from behind the squad toward the enemy. Aim a little behind the
+	# squad: nearer points show lower on screen, and the command bar covers
+	# the bottom third, so this puts the squad in the open middle.
 	var enemy_centre: Vector2 = Deployment.LINE_CENTRE[3 - player_side]
 	rig.rotation.y = SimUnit.heading_toward(enemy_centre - centre)
-	rig.set_focus(centre + (enemy_centre - centre).normalized() * 30.0)
-	rig.set_zoom_distance(120.0)
-	rig.set_pitch_deg(40.0)
+	rig.set_focus(centre - (enemy_centre - centre).normalized() * SPAWN_FOCUS_BACK)
+	rig.set_zoom_distance(SPAWN_ZOOM)
+	rig.set_pitch_deg(SPAWN_PITCH)
 
 
 func _build_hud() -> void:
@@ -196,20 +210,36 @@ func _follow_action(delta: float) -> void:
 		return
 	# Look across the pair so the two units spread left and right on screen,
 	# clear of the command bar at the bottom.
-	var centre := a.lerp(b, 0.5)
-	var zoom := clampf(best_d * 0.75 + 45.0, FOLLOW_MIN_ZOOM, FOLLOW_MAX_ZOOM)
-	var yaw := SimUnit.heading_toward(b - a) + PI * 0.5
-	if best_d > 320.0:
-		# Still closing: stay near side one's unit, its target ahead.
-		centre = a + (b - a).normalized() * 12.0
-		zoom = 80.0
-		yaw = SimUnit.heading_toward(b - a) + deg_to_rad(25.0)
-	var k := 1.0 if not _follow_ready else clampf(delta * 0.7, 0.0, 1.0)
+	var aim := follow_aim(a, b, rig.rotation.y)
+	var centre: Vector2 = aim.centre
+	var zoom: float = aim.zoom
+	var yaw: float = aim.yaw
+	var k := 1.0 if not _follow_ready else clampf(delta * FOLLOW_EASE, 0.0, 1.0)
 	_follow_ready = true
 	rig.set_focus(Vector2(rig.position.x, rig.position.z).lerp(centre, k))
 	rig.set_zoom_distance(lerpf(rig.zoom_distance, zoom, k))
 	rig.rotation.y = lerp_angle(rig.rotation.y, yaw, k * 0.5)
 	rig.rotate_yaw(0.0)
+
+
+## Where the follow camera aims for the pair side one unit `a`, side two
+## unit `b`: {centre, zoom, yaw}. `current_yaw` picks which side to view the
+## pair from (the nearer one, so a new pair never swings the view round).
+static func follow_aim(a: Vector2, b: Vector2, current_yaw: float) -> Dictionary:
+	var d := a.distance_to(b)
+	var dir := (b - a).normalized() if d > 0.01 else Vector2(0, -1)
+	var along := SimUnit.heading_toward(dir)
+	var side_yaw := along + PI * 0.5
+	if absf(angle_difference(current_yaw, along - PI * 0.5)) < absf(angle_difference(current_yaw, side_yaw)):
+		side_yaw = along - PI * 0.5
+	var t := smoothstep(FOLLOW_NEAR, FOLLOW_FAR, d)
+	var near_zoom := clampf(d * 0.95 + 50.0, FOLLOW_MIN_ZOOM, FOLLOW_MAX_ZOOM)
+	var far_offset := deg_to_rad(25.0) * signf(angle_difference(along, side_yaw))
+	return {
+		"centre": a.lerp(b, 0.5).lerp(a + dir * 12.0, t),
+		"zoom": lerpf(near_zoom, 80.0, t),
+		"yaw": lerp_angle(side_yaw, along + far_offset, t),
+	}
 
 
 func _on_finished(result: Dictionary) -> void:

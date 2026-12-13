@@ -17,13 +17,18 @@ background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
 ambient_light_color = Color(0.77, 0.83, 0.92, 1)
-ambient_light_energy = 0.55
+ambient_light_energy = 0.38
 ambient_light_sky_contribution = 0.0
 reflected_light_source = 2
+tonemap_mode = 2
+tonemap_exposure = 1.05
 fog_enabled = true
-fog_light_color = Color(0.68, 0.74, 0.79, 1)
-fog_density = 0.0009
+fog_light_color = Color(0.66, 0.72, 0.78, 1)
+fog_density = 0.00035
 fog_sky_affect = 0.0
+adjustment_enabled = true
+adjustment_contrast = 1.1
+adjustment_saturation = 1.06
 
 [node name="Battle" type="Node3D"]
 script = ExtResource("1")
@@ -36,7 +41,7 @@ environment = SubResource("Environment")
 [node name="Sun" type="DirectionalLight3D" parent="."]
 rotation = Vector3(-0.82, -0.87, 0)
 light_color = Color(1, 0.94, 0.83, 1)
-light_energy = 1.15
+light_energy = 1.25
 shadow_enabled = true
 shadow_bias = 0.1
 shadow_normal_bias = 1.5

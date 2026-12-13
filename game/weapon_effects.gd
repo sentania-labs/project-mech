@@ -13,6 +13,11 @@ const BEAM_TIME := 0.22
 const TRACER_TIME := 0.12
 ## Seconds between the visible shots of one salvo.
 const SALVO_GAP := 0.07
+## Seconds between the impact flashes of rounds that land on the same step.
+const IMPACT_GAP := 0.03
+## Rounds of a travelling salvo leave within this fraction of the flight time,
+## so every round still arrives on the step the battle lands it.
+const SALVO_SPREAD := 0.5
 const FLASH_TIME := 0.32
 const PUFF_TIME := 0.6
 
@@ -50,12 +55,19 @@ func on_events(events: Array[Dictionary]) -> void:
 				var at := _target_point(int(e.target), loc)
 				if float(e.flight_time) <= 0.0:
 					_spawn_line(int(e.unit), int(e.mount), at, _shot_index(events, i))
-				_spawn_flash(at, _kind(String(e.weapon)), _shot_index(events, i) * SALVO_GAP)
+					_spawn_flash(at, _kind(String(e.weapon)), _shot_index(events, i) * SALVO_GAP)
+				else:
+					# The round arrives now (its flight ends at the landing step):
+					# finish it on the location it hit, flash there.
+					_land_round(int(e.unit), int(e.mount), loc)
+					_spawn_flash(at, _kind(String(e.weapon)), _shot_index(events, i) * IMPACT_GAP)
 			"shot_missed":
 				var miss := _miss_point(int(e.unit), int(e.target), _shot_index(events, i))
 				if float(e.flight_time) <= 0.0:
 					_spawn_line(int(e.unit), int(e.mount), miss, _shot_index(events, i))
-				_spawn_puff(miss, _shot_index(events, i) * SALVO_GAP)
+					_spawn_puff(miss, _shot_index(events, i) * SALVO_GAP)
+				else:
+					_spawn_puff(miss, _shot_index(events, i) * IMPACT_GAP)
 
 
 ## Which shot of its salvo event `i` is (0 for the first of that mount this batch).
@@ -135,7 +147,9 @@ func _spawn_projectiles(e: Dictionary) -> void:
 	for s in runner.battle.shots:
 		if s.unit == shooter and s.mount == mount and absf(float(s.fired_at) - runner.battle.time()) < 1e-6:
 			rolls.append(bool(s.hit))
-	for i in int(e.shots):
+	var n := int(e.shots)
+	var travel := float(e.travel_time)
+	for i in n:
 		var m := MeshInstance3D.new()
 		m.mesh = _box
 		m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -143,10 +157,42 @@ func _spawn_projectiles(e: Dictionary) -> void:
 		m.visible = false
 		add_child(m)
 		var hit := rolls[i] if i < rolls.size() else true
-		_items.append({"node": m, "kind": "projectile", "delay": i * SALVO_GAP, "age": 0.0,
-			"life": float(e.travel_time), "from": _muzzle(shooter, mount), "shooter": shooter,
-			"target": target, "hit": hit, "index": i, "weapon_kind": kind,
-			"miss_at": _miss_point(shooter, target, i)})
+		var delay := round_delay(i, n, travel)
+		_items.append({"node": m, "kind": "projectile", "delay": delay, "age": 0.0,
+			"life": travel - delay, "from": _muzzle(shooter, mount), "shooter": shooter,
+			"target": target, "mount": mount, "hit": hit, "index": i, "weapon_kind": kind,
+			"loc": "torso", "landed": false, "miss_at": _miss_point(shooter, target, i)})
+
+
+## Launch delay of round `i` of `n` in a salvo flying `travel` seconds: rounds
+## leave one after another but all arrive by `travel`, when the battle lands them.
+static func round_delay(i: int, n: int, travel: float) -> float:
+	if n <= 1:
+		return 0.0
+	return i * minf(SALVO_GAP, travel * SALVO_SPREAD / (n - 1))
+
+
+## The battle landed a round from `shooter`'s `mount` on `loc`: the oldest
+## round of that mount still flying ends there.
+func _land_round(shooter: int, mount: int, loc: String) -> void:
+	for it in _items:
+		if it.kind == "projectile" and not it.landed and it.shooter == shooter and it.mount == mount and it.hit:
+			it.landed = true
+			it.loc = loc
+			it.age = maxf(float(it.age), float(it.life) - 1e-3)
+			it.delay = 0.0
+			return
+
+
+## Where a round is at fraction `k` of its flight.
+func round_point(it: Dictionary, k: float) -> Vector3:
+	var to: Vector3 = _target_point(it.target, it.loc) if it.hit else it.miss_at
+	var from: Vector3 = it.from
+	var p := from.lerp(to, k)
+	# Missiles climb a little and come down on the target.
+	if it.weapon_kind == "missile":
+		p.y += sin(k * PI) * minf(18.0, from.distance_to(to) * 0.06)
+	return p
 
 
 func _spawn_flash(at: Vector3, kind: String, delay: float) -> void:
@@ -203,18 +249,20 @@ func advance(delta: float) -> void:
 				m.scale = Vector3(1.0, 0.6, 1.0) * lerpf(1.0, 5.0, sqrt(k))
 				_fade(m, 0.7 * (1.0 - k))
 			"projectile":
-				var to: Vector3 = _target_point(it.target, "torso") if it.hit else it.miss_at
-				var p: Vector3 = (it.from as Vector3).lerp(to, k)
-				# Missiles climb a little and come down on the target.
-				if it.weapon_kind == "missile":
-					p.y += sin(k * PI) * minf(18.0, (it.from as Vector3).distance_to(to) * 0.06)
-				var ahead: Vector3 = (it.from as Vector3).lerp(to, minf(k + 0.02, 1.0))
+				var p := round_point(it, k)
+				var ahead := round_point(it, minf(k + 0.02, 1.0))
+				if ahead.distance_to(p) < 1e-3:
+					ahead = p + (round_point(it, 1.0) - (it.from as Vector3)).normalized()
 				var length := 2.4 if it.weapon_kind == "missile" else 3.2
 				var width := 0.5 if it.weapon_kind == "missile" else 0.35
-				if p.distance_to(ahead) > 1e-3:
-					m.transform = Transform3D(Basis.looking_at(ahead - p, Vector3.UP).scaled(Vector3(width, width, length)), p)
-				else:
-					m.position = p
+				var dir := (ahead - p).normalized()
+				# Once moving, point along where it actually went (its target
+				# may have moved or fallen since the curve was planned).
+				if it.has("prev") and p.distance_to(it.prev) > 0.05:
+					dir = (p - (it.prev as Vector3)).normalized()
+				it.prev = p
+				# A bolt `length` long centred on the round, along its path.
+				m.transform = segment_transform(p - dir * length * 0.5, p + dir * length * 0.5, width)
 		keep.append(it)
 	_items = keep
 
@@ -224,13 +272,19 @@ func active_count() -> int:
 
 
 static func _place_between(m: MeshInstance3D, from: Vector3, to: Vector3, width: float) -> void:
+	m.transform = segment_transform(from, to, width)
+
+
+## Transform that turns the unit cube (BoxMesh 1x1x1 at the origin) into a bar
+## `width` thick from `from` to `to`. The scale is applied in the bar's own
+## axes (basis * scale), so its ends land exactly on the two points.
+static func segment_transform(from: Vector3, to: Vector3, width: float) -> Transform3D:
 	var d := to - from
 	var length := d.length()
-	if length < 1e-3:
-		m.position = from
-		return
+	if length < 1e-4:
+		return Transform3D(Basis.from_scale(Vector3.ONE * width), from)
 	var up := Vector3.UP if absf(d.normalized().y) < 0.99 else Vector3.RIGHT
-	m.transform = Transform3D(Basis.looking_at(d, up).scaled(Vector3(width, width, length)), (from + to) * 0.5)
+	return Transform3D(Basis.looking_at(d, up) * Basis.from_scale(Vector3(width, width, length)), (from + to) * 0.5)
 
 
 static func _fade(m: MeshInstance3D, a: float) -> void:
