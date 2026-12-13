@@ -1,3 +1,21 @@
+GPT-6 via Codex API harness | Reviewed `aad56d92b0e2f23cd2f547e1d0b8c913d975b89f` against `origin/pilot`
+
+## Findings
+
+1. **High** · `.github/workflows/build.yml:115`, `:156`, `:184` · A manual dispatch targeting `v0.1.1` matches the release conditions, reads signing secrets, signs, and runs the release job with `contents: write` if signing succeeds. GitHub accepts tag refs for manual dispatches once the workflow is on the default branch. Require the `push` event as well as a version tag on the release path. [GitHub workflow dispatch API](https://docs.github.com/en/rest/actions/workflows#create-a-workflow-dispatch-event)
+2. **High** · `.github/workflows/build.yml:115` · A push to `pilot` or a dispatch on a branch still evaluates the signing secret expressions in the export runner before skipping the step. The check shell is skipped, but its `env` is resolved first. For runner-level isolation, use a release-only environment for the credentials and attach it to the tag-push-gated signing job. The signer already fails on missing inputs. [GitHub runner step evaluation](https://github.com/actions/runner/blob/75697f7df6b1104a47f8109b276e38f700fd921f/src/Runner.Worker/StepsRunner.cs#L114-L129)
+3. **Medium** · `.github/workflows/build.yml:198` · An existing `v0.1.1` release without the EXE stays that way even when the job succeeds with a signed artifact. With a matching local EXE and an existing-release fixture, the v1 action returned zero and `created=false` without calling create or upload. [Tag-to-release v1 early return](https://github.com/sentania-labs/.github/blob/v1/.github/actions/tag-to-release/release.sh#L69-L103)
+4. **Low** · `.github/workflows/build.yml:35` · The version check rejects valid prerelease and build-metadata tags supported by the org action. With product version `0.1.1.0`, `v0.1.1-rc.1` asks for `0.1.1-rc.1.0`, and `v0.1.1+build.1` asks for `0.1.1+build.1.0`. Both exited 1 locally. [Tag-to-release v1 SemVer check](https://github.com/sentania-labs/.github/blob/v1/.github/actions/tag-to-release/release.sh#L55-L64)
+
+## Verification
+
+- The diff is limited to the workflow and Windows version fields. `v0.1.1` passed the extracted Bash check against `0.1.1.0`. The signing check passed with all six mock inputs and failed with one missing. Successful branch pushes get seven-day unsigned artifacts, and manual branch runs get three days. Fork PRs do not trigger this workflow. Only the release job requests write access, and its tag-ref condition excludes branch runs.
+- Release depends on successful export and signing. The pinned signer verifies Authenticode before its upload. Failed or skipped signing blocks release, which downloads only the signed artifact from this run. The tag is passed through the environment and quoted in the rename. [GitHub job dependencies](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idneeds), [Pinned Windows signer](https://github.com/sentania-labs/.github/blob/899421db1380620b2d4e2d8ac8b6acf16fe15b99/.github/actions/windows-sign/action.yml)
+- `tools/test.sh` passed 127 tests. `actionlint -no-color .github/workflows/build.yml` and `git diff --check origin/pilot...HEAD` passed. The org action's v1 fixture suite passed 73 checks.
+- Hosted workflow execution, Azure signing, and GitHub release publication remain unverified. The default branch currently lacks `build.yml`, so it cannot accept manual dispatch yet. [GitHub workflow dispatch requirements](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_dispatch)
+
+## Earlier Windows build review
+
 GPT-6 via Codex API harness | Reviewed `490d47a6953470543d0745b1014c97a50e2bdb8d` against `origin/pilot`
 
 ## Findings

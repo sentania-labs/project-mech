@@ -20,19 +20,27 @@ jobs:
       RCEDIT_SHA256: 3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a
       TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
     outputs:
-      signed: ${{ steps.signing.outputs.available }}
+      release: ${{ steps.vars.outputs.release }}
       short: ${{ steps.vars.outputs.short }}
     steps:
       - uses: actions/checkout@v4
       - name: Short commit hash
         id: vars
-        run: echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+        # A release is a pushed version tag and nothing else. A manual run
+        # on a tag is a test build.
+        env:
+          IS_RELEASE: ${{ github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') }}
+        run: |
+          echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
       - name: Check the tag matches the version in the export preset
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.vars.outputs.release == 'true'
         env:
           TAG: ${{ github.ref_name }}
         run: |
-          want="${TAG#v}.0"
+          core="${TAG#v}"
+          core="${core%%[-+]*}"
+          want="${core}.0"
           have="$(sed -n 's/^application\/product_version="\(.*\)"$/\1/p' export_presets.cfg | head -n1)"
           if [ "$want" != "$have" ]; then
             echo "::error::Tag $TAG needs product_version $want in export_presets.cfg, found $have"
@@ -102,38 +110,11 @@ jobs:
           data = open("builds/windows/project-mech.exe", "rb").read()
           assert "project-mech".encode("utf-16-le") in data, "exe metadata was not stamped"
           PY
-      # signing-secrets-present only knows the macOS secrets, so the Windows
-      # guard is this check of the six Azure values the windows-sign action
-      # takes. Values are tested, never printed.
-      #
-      # Signing is for releases only. It runs on a version tag and nowhere
-      # else: branch and manual builds are uploaded UNSIGNED and this step
-      # is skipped, so they never read the signing secrets. A tagged build
-      # that cannot be signed fails.
-      - name: Check Windows signing secrets
-        id: signing
-        if: startsWith(github.ref, 'refs/tags/v')
-        env:
-          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
-          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
-          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
-          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
-          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
-          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
-        run: |
-          missing=""
-          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET \
-                      ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; do
-            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
-          done
-          if [ -n "$missing" ]; then
-            echo "::error::A release build must be signed, and Windows signing secrets have no value here (missing:$missing)"
-            exit 1
-          else
-            echo "available=true" >> "$GITHUB_OUTPUT"
-          fi
+      # Signing is for releases only. This job never references the signing
+      # secrets: a test build (branch push or manual run) is uploaded
+      # UNSIGNED here, and a release build is handed to the sign job.
       - name: Upload UNSIGNED Windows build
-        if: steps.signing.outputs.available != 'true'
+        if: steps.vars.outputs.release != 'true'
         uses: actions/upload-artifact@v4
         with:
           name: project-mech-windows-UNSIGNED-${{ steps.vars.outputs.short }}
@@ -143,7 +124,7 @@ jobs:
           retention-days: ${{ github.event_name == 'workflow_dispatch' && 3 || 7 }}
           if-no-files-found: error
       - name: Upload Windows build for signing
-        if: steps.signing.outputs.available == 'true'
+        if: steps.vars.outputs.release == 'true'
         uses: actions/upload-artifact@v4
         with:
           name: project-mech-windows-unsigned-input-${{ steps.vars.outputs.short }}
@@ -151,9 +132,11 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
+  # Runs only for a pushed version tag. The signing action fails when a
+  # signing value is missing, so a release is never left unsigned.
   sign:
     needs: export
-    if: startsWith(github.ref, 'refs/tags/v') && needs.export.outputs.signed == 'true'
+    if: needs.export.outputs.release == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
@@ -161,7 +144,7 @@ jobs:
         with:
           name: project-mech-windows-unsigned-input-${{ needs.export.outputs.short }}
           path: dist
-      - uses: sentania-labs/.github/.github/actions/windows-sign@899421db1380620b2d4e2d8ac8b6acf16fe15b99 # sentania-labs/.github main, 2026-11-26
+      - uses: sentania-labs/.github/.github/actions/windows-sign@899421db1380620b2d4e2d8ac8b6acf16fe15b99 # sentania-labs/.github, 2026-10-07
         with:
           files: ${{ github.workspace }}\dist\project-mech.exe
           endpoint: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
@@ -181,7 +164,7 @@ jobs:
 
   release:
     needs: [export, sign]
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: needs.export.outputs.release == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
@@ -198,3 +181,18 @@ jobs:
       - uses: sentania-labs/.github/.github/actions/tag-to-release@v1
         with:
           files: dist/*.exe
+      # tag-to-release leaves an existing release untouched. If the release
+      # was already there without this file (a rerun, or a release made by
+      # hand), add it. Never replaces a file that is already attached.
+      - name: Attach the build if the release lacks it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          file="project-mech-${TAG}-windows-x64.exe"
+          if gh release view "$TAG" --json assets --jq '.assets[].name' | grep -Fxq "$file"; then
+            echo "Release $TAG already has $file"
+          else
+            gh release upload "$TAG" "dist/$file"
+          fi
