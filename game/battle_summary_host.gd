@@ -40,6 +40,10 @@ func _ready() -> void:
 
 
 func _start_battle(seed_value: int) -> void:
+	# Review finding 2: a replay from a LAN summary must leave the game
+	# first, or the old connection outlives the swap.
+	if lan != null:
+		lan.leave()
 	var tree := get_tree()
 	var next: Node = (load(battle_scene) as PackedScene).instantiate()
 	next.autostart = false

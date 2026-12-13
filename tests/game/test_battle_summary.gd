@@ -186,3 +186,49 @@ class LanLeaveWatcher extends LanPeer:
 	signal left
 	func leave() -> void:
 		left.emit()
+
+
+## Review finding 2: a LAN host's summary may offer the replay buttons, but
+## replaying must call lan.leave() first (main's Enter path left the
+## session). The joiner stays limited to "Back to start".
+func test_lan_host_replay_leaves_the_game_first() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var runner := BattleRunner.new()
+	check(runner.setup(5, [1, 2], TerrainGround.new()), "setup")
+	runner.running = false
+	runner.advance(BattleRunner.MAX_SECONDS)
+	check(runner.is_finished(), "finished")
+	var kept := Node3D.new()
+	kept.name = "KeptBattle"
+	tree.root.add_child(kept)
+	var watcher := LanLeaveWatcher.new()
+	var left := [false]
+	watcher.left.connect(func() -> void: left[0] = true)
+	var host: Node = (load(SUMMARY_SCENE) as PackedScene).instantiate()
+	host.result = runner.result
+	host.lan = watcher
+	host.joiner = false  # the host
+	host.battle = kept
+	host.battle_scene = "res://scenes/battle.tscn"
+	tree.root.add_child(host)
+	await tree.process_frame
+	var buttons: Array = host.find_children("*", "Button", true, false)
+	check_eq(buttons.size(), 3, "the host keeps all three buttons")
+	if buttons.size() != 3:
+		_free(host)
+		watcher.free()
+		runner.free()
+		return
+	buttons[0].pressed.emit()  # Play again
+	await tree.process_frame
+	check(left[0], "lan.leave() called before replaying")
+	check(not is_instance_valid(kept), "the kept battle scene was freed")
+	var current: Node = tree.current_scene
+	check(current != null and current.get("runner") != null, "a solo battle started")
+	if current != null and current.get("runner") != null:
+		current.runner.running = false
+	_free(current)
+	_free(host)
+	watcher.free()
+	runner.free()
+	tree.current_scene = null
