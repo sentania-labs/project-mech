@@ -12,6 +12,7 @@ const VIEWS := {
 }
 
 @export var height: float = 8.0
+@export var overview_framing: float = 1.29
 
 @onready var _model: Node3D = $Model
 @onready var _camera: Camera3D = $Camera3D
@@ -86,7 +87,9 @@ func _plant_pose() -> void:
 
 func show_view(view: String) -> void:
 	_reset_pose()
+	var framing := overview_framing if view == "overview" else 1.29
 	if view.begins_with("pose"):
+		framing = 1.50
 		for node in _parts:
 			var part := node as Node3D
 			var part_name := String(part.name)
@@ -98,5 +101,4 @@ func show_view(view: String) -> void:
 			]
 			_rotate_joint(part, -30.0 if backwards else 30.0)
 		_plant_pose()
-	var framing := 1.50 if view.begins_with("pose") else 1.29
 	_set_camera(Vector3(0.0, height * 0.53, 0.0), VIEWS[view], height * framing)

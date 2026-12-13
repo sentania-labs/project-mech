@@ -9,6 +9,7 @@ regions. A part owns the positive side of its plane within its cut parent's
 region. The cut parent defaults to the mesh parent. Alternate regions can
 claim a feature that crosses the main plane, and guards restrict all regions
 of a part. The root owns any remainder.
+Connected shells can be assigned to a part using an anchor on their surface.
 
 The stance fits both legs to aligned ankles and can rotate each sole before
 planting it. A leaf part can use mesh_yaw to align its geometry at rest while
@@ -116,7 +117,7 @@ def trim_source_slivers(triangles, min_vertical_span, max_altitude):
     return kept
 
 
-def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels=False):
+def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels=False, connected_shells=()):
     by_name = {part["name"]: part for part in parts}
     branches = defaultdict(list)
     joint_children = defaultdict(list)
@@ -170,6 +171,14 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels
             for index in touching:
                 neighbors[index].update(touching - {index})
 
+    for shell in connected_shells:
+        anchor = to_blender(shell["point"])
+        seed = min(range(len(triangles)), key=lambda index: (triangles[index].center - anchor).length_squared)
+        name = shell["part"]
+        for index in collect_component(seed, set(range(len(triangles))), neighbors):
+            groups[owners[index]].remove(index)
+            groups[name].add(index)
+            owners[index] = name
     if preserve_panels:
         keep_armor_panels(groups, owners, neighbors, by_name)
     rejoin_cut_fragments(groups, owners, neighbors)
@@ -236,18 +245,23 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels
     return surfaces
 
 
+def collect_component(start, unvisited, neighbors):
+    unvisited.remove(start)
+    component = [start]
+    pending = [start]
+    while pending:
+        added = neighbors[pending.pop()] & unvisited
+        unvisited.difference_update(added)
+        component.extend(added)
+        pending.extend(added)
+    return component
+
+
 def keep_armor_panels(groups, owners, neighbors, parts):
     """Keep a loose source shell whole when one joint plane grazes its edge."""
     unvisited = set(range(len(owners)))
     while unvisited:
-        start = unvisited.pop()
-        component = [start]
-        pending = [start]
-        while pending:
-            added = neighbors[pending.pop()] & unvisited
-            unvisited.difference_update(added)
-            component.extend(added)
-            pending.extend(added)
+        component = collect_component(next(iter(unvisited)), unvisited, neighbors)
         counts = Counter(owners[index] for index in component)
         if len(counts) != 2 or len(component) > 1500:
             continue
@@ -511,7 +525,9 @@ def main():
         triangles = trim_source_slivers(triangles, *settings["trim_slivers"])
     parts = recipe["parts"]
     surfaces = build_part_surfaces(
-        triangles, parts, recipe["cut_order"], recipe["seam_rings"], recipe.get("preserve_panels", False),
+        triangles, parts, recipe["cut_order"], recipe["seam_rings"],
+        preserve_panels=recipe.get("preserve_panels", False),
+        connected_shells=recipe.get("connected_shells", ()),
     )
 
     # Remove the import after reading its surface and retaining the texture material.
