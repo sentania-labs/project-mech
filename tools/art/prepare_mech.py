@@ -101,7 +101,22 @@ def read_surface(path, height, yaw, ground_center):
     return triangles
 
 
-def build_part_surfaces(triangles, parts, cut_order, seam_rings):
+def trim_source_slivers(triangles, min_vertical_span, max_altitude):
+    """Drop long, thin source triangles that stretch between unrelated pieces."""
+    kept = []
+    for triangle in triangles:
+        a, b, c = (corner.position for corner in triangle.corners)
+        span = max(a.z, b.z, c.z) - min(a.z, b.z, c.z)
+        if span >= min_vertical_span:
+            edge = max((a - b).length, (b - c).length, (c - a).length)
+            altitude = (b - a).cross(c - a).length / edge
+            if altitude <= max_altitude:
+                continue
+        kept.append(triangle)
+    return kept
+
+
+def build_part_surfaces(triangles, parts, cut_order, seam_rings, preserve_panels=False):
     by_name = {part["name"]: part for part in parts}
     branches = defaultdict(list)
     joint_children = defaultdict(list)
@@ -155,6 +170,8 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
             for index in touching:
                 neighbors[index].update(touching - {index})
 
+    if preserve_panels:
+        keep_armor_panels(groups, owners, neighbors, by_name)
     rejoin_cut_fragments(groups, owners, neighbors)
     for index, name in enumerate(owners):
         if not name.endswith("_lower") or not name.startswith("leg_"):
@@ -217,6 +234,33 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
                     break
         surfaces[name] = (sorted(group), sorted(extras), caps)
     return surfaces
+
+
+def keep_armor_panels(groups, owners, neighbors, parts):
+    """Keep a loose source shell whole when one joint plane grazes its edge."""
+    unvisited = set(range(len(owners)))
+    while unvisited:
+        start = unvisited.pop()
+        component = [start]
+        pending = [start]
+        while pending:
+            added = neighbors[pending.pop()] & unvisited
+            unvisited.difference_update(added)
+            component.extend(added)
+            pending.extend(added)
+        counts = Counter(owners[index] for index in component)
+        if len(counts) != 2 or len(component) > 1500:
+            continue
+        (primary, majority), (secondary, minority) = counts.most_common()
+        if minority * 3 > majority * 2:
+            continue
+        if parts[primary]["parent"] != secondary and parts[secondary]["parent"] != primary:
+            continue
+        for index in component:
+            if owners[index] == secondary:
+                groups[secondary].remove(index)
+                groups[primary].add(index)
+                owners[index] = primary
 
 
 def rejoin_cut_fragments(groups, owners, neighbors):
@@ -463,8 +507,12 @@ def main():
     recipe = json.loads(args.recipe.read_text())
     settings = recipe["source"]
     triangles = read_surface(args.source, settings["height"], settings["yaw"], settings["ground_center"])
+    if "trim_slivers" in settings:
+        triangles = trim_source_slivers(triangles, *settings["trim_slivers"])
     parts = recipe["parts"]
-    surfaces = build_part_surfaces(triangles, parts, recipe["cut_order"], recipe["seam_rings"])
+    surfaces = build_part_surfaces(
+        triangles, parts, recipe["cut_order"], recipe["seam_rings"], recipe.get("preserve_panels", False),
+    )
 
     # Remove the import after reading its surface and retaining the texture material.
     for obj in list(bpy.context.scene.objects):

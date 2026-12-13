@@ -31,6 +31,14 @@ func test_medium_02_parts() -> void:
 	_check_model("medium_02")
 
 
+func test_heavy_01_parts() -> void:
+	_check_model("heavy_01")
+
+
+func test_heavy_02_parts() -> void:
+	_check_model("heavy_02")
+
+
 func _check_model(id: String) -> void:
 	var folder := "res://mechs/" + id + "/"
 	var layout: Variant = JSON.parse_string(FileAccess.get_file_as_string(folder + "parts.json"))

@@ -1,0 +1,56 @@
+{
+  "id": "heavy_01",
+  "rights": "Own original design, generated.",
+  "concept_sheet": "art/reference/mech-unit-concepts.png",
+  "concept_sheet_sha256": "7f4ebd34a9e8ac85776d1566533939acfa39ef70cc2d5605240756ac857b383a",
+  "crop": "art/reference/crops/heavy_01.png",
+  "crop_box_xywh": [
+    2,
+    501,
+    343,
+    332
+  ],
+  "crop_sha256": "49470aa7f0482c6e8588680d94cef2b924bc0f06da40a3ad89cffcd5e3efd44a",
+  "prompts": [],
+  "generation_input": "Single concept crop, no generated secondary views or text prompt.",
+  "meshy": {
+    "task_id": "01a26e24-c58d-76ed-905c-d41a1a6c4a43",
+    "balance_before_batch": 1114,
+    "task_credit_cost": 15,
+    "batch_credit_cost": 90,
+    "batch_credit_limit": 200,
+    "settings": {
+      "ai_model": "meshy-t2.5",
+      "texture_model": "meshy-n1",
+      "should_texture": true,
+      "model_type": "smart-topology",
+      "topology": "triangle",
+      "target_polycount": 30000,
+      "texture_resolution": "2k",
+      "symmetry_mode": "off",
+      "target_formats": [
+        "glb"
+      ]
+    },
+    "downloaded_format": "glb",
+    "downloaded_triangles": 29416,
+    "downloaded_sha256": "c46d4ee2290b4dc66dec8b988adb4b1b0d868854e5618744732c539a7f0cdc35"
+  },
+  "export": {
+    "script": "tools/art/prepare_mech.py",
+    "recipe": "tools/art/heavy_01_cuts.json",
+    "blender_version": "5.2.3 LTS",
+    "file": "mechs/heavy_01/heavy_01.glb",
+    "bytes": 1762144,
+    "triangle_count": 33263,
+    "parts": 12,
+    "texture": {
+      "format": "JPEG",
+      "width": 2048,
+      "height": 2048,
+      "sha256": "47b4a8b8301b136d6f280375fa674811ec024ad04b2d2e12fcf61cae32a9fa64"
+    },
+    "sha256": "c11515ee43780fe8c26b906e7bb8400a29ea462c9f5f4fc73b4975608bfe4164",
+    "rest_pose": "Neutral, feet level and side by side."
+  }
+}
