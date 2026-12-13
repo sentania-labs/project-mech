@@ -1,0 +1,36 @@
+[gd_scene load_steps=3 format=3]
+
+[ext_resource type="Script" path="res://mechs/walk/walk_demo.gd" id="1"]
+
+[sub_resource type="Environment" id="Env_1"]
+background_mode = 1
+background_color = Color(0.5, 0.56, 0.62, 1)
+ambient_light_source = 3
+ambient_light_color = Color(0.92, 0.91, 0.89, 1)
+ambient_light_energy = 0.3
+fog_enabled = true
+fog_light_color = Color(0.5, 0.56, 0.62, 1)
+fog_density = 0.004
+
+[node name="WalkDemo" type="Node3D"]
+script = ExtResource("1")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Env_1")
+
+[node name="Sun" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-50, 140, 0)
+light_color = Color(1, 0.97, 0.92, 1)
+light_energy = 0.55
+shadow_enabled = true
+directional_shadow_max_distance = 80.0
+
+[node name="Fill" type="DirectionalLight3D" parent="."]
+rotation_degrees = Vector3(-25, -40, 0)
+light_color = Color(0.88, 0.93, 1, 1)
+light_energy = 0.3
+
+[node name="Camera3D" type="Camera3D" parent="."]
+fov = 50.0
+current = true
+far = 300.0
