@@ -160,21 +160,8 @@ static func _order_light(b: Battle, u: SimUnit, squad_targets: Dictionary, under
 		var foe := nearest_enemy(b, u)
 		var home: Variant = squad_centre(b, u)
 		if u.active_weapons().is_empty():
-			# Disarmed: out of the fight. Withdraw to the squad if one is
-			# left, else away from the enemy; sitting beside the guns that
-			# killed its arm stalls the fight to the time limit.
-			if home != null:
-				if u.position.distance_to(home) > Battle.ARRIVE_RADIUS:
-					b.order_move(u, home)
-					return
-			elif foe != null:
-				# Alone and disarmed: keep its distance for good. Once away,
-				# stay away; pacing back and forth within stand-down range
-				# would let a chasing enemy eventually catch it.
-				var away := u.position.distance_to(foe.position) > LIGHT_STAND_DOWN
-				if not away:
-					b.order_move(u, u.position + (u.position - foe.position).normalized() * LIGHT_STAND_DOWN)
-				return
+			# (handled before this branch: a disarmed scout never reaches here)
+			pass
 		if foe != null and (u.order != SimUnit.Order.ATTACK or b.get_unit(u.order_target) != foe):
 			b.order_attack(u, foe)
 		# The withdrawal ends where the squad is, and the scout fights from
@@ -183,6 +170,11 @@ static func _order_light(b: Battle, u: SimUnit, squad_targets: Dictionary, under
 		if home != null and u.position.distance_to(home) > Battle.ARRIVE_RADIUS \
 				and u.order != SimUnit.Order.MOVE:
 			b.order_move(u, home)
+			return
+		# No squad to withdraw to and a foe bearing: keep the stand-off
+		# distance while firing, instead of standing beside it.
+		if foe != null and u.position.distance_to(foe.position) < LIGHT_STAND_DOWN:
+			b.order_move(u, u.position + (u.position - foe.position).normalized() * LIGHT_STAND_DOWN)
 			return
 		if foe == null and u.order != SimUnit.Order.STOP:
 			b.order_stop(u)
@@ -259,8 +251,14 @@ static func _pick_light_target(b: Battle, u: SimUnit, squad_targets: Dictionary,
 			score += 60.0
 		if _class_of(e) == "heavy" and not squad_targets.has(e.id):
 			if d < HEAVY_THREAT_RADIUS:
-				continue  # avoid standing in front of a heavier enemy
-			score -= 1.0e6  # fine only from well away
+				# Avoid standing in front of a heavier enemy, but a gun
+				# that already bears is fired: going deaf to a heavy in
+				# weapon range left the scout in STOP with a ready gun.
+				if not _in_weapon_range(u, e):
+					continue
+				score -= 2.0e6  # last resort, only when nothing else bears
+			else:
+				score -= 1.0e6  # fine only from well away
 		if score > best_score:
 			best_score = score
 			best = e
@@ -289,8 +287,16 @@ static func _keep_light_off_heavies(b: Battle, u: SimUnit, target: SimUnit) -> v
 	if _class_of(target) != "heavy" or not u.can_move():
 		return
 	var to_t := target.position - u.position
-	var stand := u.engage_range() + LIGHT_STANDOFF_MARGIN
+	# Out of the heavy's guns' reach, but never so far that the scout's own
+	# guns lose the target: a standoff it cannot shoot from is a scout in
+	# STOP with a ready gun.
+	var heavy_reach := 0.0
+	for i in target.active_weapons():
+		heavy_reach = maxf(heavy_reach, float(target.weapon_defs[i].max_range))
+	var stand := heavy_reach + LIGHT_STANDOFF_MARGIN
 	if to_t.length_squared() > 0.0 and to_t.length() < stand:
+		if _in_weapon_range(u, target):
+			return  # already a fight it can have
 		b.order_move(u, target.position - to_t.normalized() * stand)
 
 
