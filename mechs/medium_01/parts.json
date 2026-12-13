@@ -1,0 +1,124 @@
+{
+  "parts": [
+    {
+      "name": "pelvis",
+      "parent": null,
+      "pivot": [
+        0.0,
+        5.61,
+        -0.0
+      ],
+      "location": "torso"
+    },
+    {
+      "name": "torso",
+      "parent": "pelvis",
+      "pivot": [
+        0.03,
+        6.19,
+        0.11
+      ],
+      "location": "torso"
+    },
+    {
+      "name": "arm_left_upper",
+      "parent": "torso",
+      "pivot": [
+        -2.61,
+        7.56,
+        0.43
+      ],
+      "location": "arm_left"
+    },
+    {
+      "name": "arm_left_lower",
+      "parent": "arm_left_upper",
+      "pivot": [
+        -3.28,
+        6.66,
+        0.47
+      ],
+      "location": "arm_left"
+    },
+    {
+      "name": "leg_left_upper",
+      "parent": "pelvis",
+      "pivot": [
+        -0.84,
+        5.64,
+        0.48
+      ],
+      "location": "leg_left"
+    },
+    {
+      "name": "leg_left_lower",
+      "parent": "leg_left_upper",
+      "pivot": [
+        -1.145299,
+        3.273813,
+        -0.714719
+      ],
+      "location": "leg_left"
+    },
+    {
+      "name": "leg_left_foot",
+      "parent": "leg_left_lower",
+      "pivot": [
+        -1.45,
+        0.912269,
+        -0.07
+      ],
+      "location": "leg_left"
+    },
+    {
+      "name": "arm_right_upper",
+      "parent": "torso",
+      "pivot": [
+        2.77,
+        7.51,
+        0.7
+      ],
+      "location": "arm_right"
+    },
+    {
+      "name": "arm_right_lower",
+      "parent": "arm_right_upper",
+      "pivot": [
+        3.49,
+        6.28,
+        0.59
+      ],
+      "location": "arm_right"
+    },
+    {
+      "name": "leg_right_upper",
+      "parent": "pelvis",
+      "pivot": [
+        0.96,
+        5.61,
+        -0.47
+      ],
+      "location": "leg_right"
+    },
+    {
+      "name": "leg_right_lower",
+      "parent": "leg_right_upper",
+      "pivot": [
+        1.281424,
+        3.191418,
+        -1.384903
+      ],
+      "location": "leg_right"
+    },
+    {
+      "name": "leg_right_foot",
+      "parent": "leg_right_lower",
+      "pivot": [
+        1.57,
+        1.02,
+        -0.07
+      ],
+      "location": "leg_right"
+    }
+  ]
+}

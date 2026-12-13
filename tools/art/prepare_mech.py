@@ -1,7 +1,7 @@
 """Cut a textured, triangulated Blender import into pivot-local rigid parts.
 
 blender -b --factory-startup --python-exit-code 1 -t 4 \
-  -P tools/art/prepare_light_mech.py -- source.glb cuts.json mechs/light_01
+  -P tools/art/prepare_mech.py -- source.glb cuts.json mechs/light_01
 
 The cut recipe lists parts in parent-first order, with pivots and split-plane
 normals in Godot model space. cut_order sets the priority of competing
@@ -9,6 +9,10 @@ regions. A part owns the positive side of its plane within its cut parent's
 region. The cut parent defaults to the mesh parent. Alternate regions can
 claim a feature that crosses the main plane, and guards restrict all regions
 of a part. The root owns any remainder.
+
+The stance fits both legs to aligned ankles and can rotate each sole before
+planting it. A leaf part can use mesh_yaw to align its geometry at rest while
+keeping an identity transform.
 """
 
 import argparse
@@ -20,7 +24,7 @@ from pathlib import Path
 import sys
 
 import bpy
-from mathutils import Matrix, Vector
+from mathutils import Euler, Matrix, Vector
 
 
 MAX_BYTES = 10_000_000
@@ -171,7 +175,7 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
         for neighbor_name in adjacent - {None}:
             child = part if neighbor_name == part["parent"] else by_name[neighbor_name]
             joint = child["bearing"]
-            reach = 2.15 * max(joint["radius"], joint["half_width"])
+            reach = child.get("seam_reach", 2.15 * max(joint["radius"], joint["half_width"]))
             hinges[neighbor_name] = (to_blender(child["pivot"]), reach)
         frontier = group
         extras = set()
@@ -301,9 +305,9 @@ def add_panel(panel, pivot, vertices, faces, uvs, normals):
     width, height = (value / 2 for value in panel["size"])
     pitch_x, pitch_y = panel["slopes"]
     front_lens = panel.get("front_lens", False)
-    depth = 0.028 if front_lens else 0.10
+    depth = panel.get("depth", 0.028 if front_lens else 0.10)
     facing = -1 if front_lens else 1
-    bevel = min(0.065, height * 0.45)
+    bevel = min(panel.get("bevel", 0.065), width * 0.45, height * 0.45)
     outline = [
         (-width + bevel, -height), (width - bevel, -height),
         (width, -height + bevel), (width, height - bevel),
@@ -401,12 +405,21 @@ def limb_frame(direction):
     return Matrix((lateral, lengthwise.cross(lateral), lengthwise)).transposed()
 
 
+def rotate_mesh(mesh, rotation):
+    normals = [rotation @ corner.vector for corner in mesh.corner_normals]
+    mesh.transform(rotation.to_4x4())
+    mesh.normals_split_custom_set(normals)
+
+
 def bake_neutral_stance(parts, meshes, stance):
     """Fit each two-link leg to a level sole while preserving link lengths."""
     pivots = {part["name"]: to_blender(part["pivot"]) for part in parts}
     for side, outward in (("left", -1), ("right", 1)):
         upper, lower, foot = (f"leg_{side}_{suffix}" for suffix in ("upper", "lower", "foot"))
         hip, knee, ankle = (pivots[name] for name in (upper, lower, foot))
+        if side in stance.get("foot_rotation", {}):
+            pitch, yaw, roll = (math.radians(value) for value in stance["foot_rotation"][side])
+            rotate_mesh(meshes[foot], Euler((pitch, -roll, yaw)).to_matrix())
         sole = min(vertex.co.z for vertex in meshes[foot].vertices)
         aligned_ankle = Vector((hip.x + outward * stance["half_spread"], -stance["depth"], -sole))
         line = aligned_ankle - hip
@@ -424,10 +437,7 @@ def bake_neutral_stance(parts, meshes, stance):
             (lower, ankle - knee, aligned_ankle - aligned_knee),
         ):
             rotation = limb_frame(new_bone) @ limb_frame(old_bone).transposed()
-            mesh = meshes[name]
-            normals = [rotation @ corner.vector for corner in mesh.corner_normals]
-            mesh.transform(rotation.to_4x4())
-            mesh.normals_split_custom_set(normals)
+            rotate_mesh(meshes[name], rotation)
         pivots[lower], pivots[foot] = aligned_knee, aligned_ankle
     return pivots
 
@@ -465,15 +475,26 @@ def main():
     lamp = amber.node_tree.nodes.get("Principled BSDF")
     lamp.inputs["Emission Color"].default_value = (1, 0.30, 0.012, 1)
     lamp.inputs["Emission Strength"].default_value = 0.72
-    details = [(panel, housing) for panel in recipe.get("pod_endplates", [])]
-    details.extend((panel, amber) for panel in recipe["nose_lenses"])
+    details = defaultdict(list)
+    for key, material in (("pod_endplates", housing), ("nose_lenses", amber)):
+        for panel in recipe.get(key, []):
+            details[panel.get("part", "torso")].append((panel, material))
     meshes = {
         part["name"]: create_mesh(
-            part, triangles, surfaces[part["name"]], bearing, details if part["name"] == "torso" else [],
+            part, triangles, surfaces[part["name"]], bearing, details[part["name"]],
         )
         for part in parts
     }
+    for part in parts:
+        if "mesh_yaw" in part:
+            yaw = math.radians(part["mesh_yaw"])
+            rotate_mesh(meshes[part["name"]], Matrix.Rotation(yaw, 3, "Z"))
     pivots = bake_neutral_stance(parts, meshes, recipe["neutral_stance"])
+    if settings.get("center_on_pelvis", False):
+        origin = pivots["pelvis"].copy()
+        origin.z = 0.0
+        for pivot in pivots.values():
+            pivot -= origin
 
     pieces = {}
     for part in parts:

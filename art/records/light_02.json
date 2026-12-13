@@ -38,7 +38,7 @@
     "downloaded_sha256": "163408615ddda3e064814a036a938a1ed9a9886822723fb32fa61f68e48e789b"
   },
   "export": {
-    "script": "tools/art/prepare_light_mech.py",
+    "script": "tools/art/prepare_mech.py",
     "recipe": "tools/art/light_02_cuts.json",
     "blender_version": "5.2.3 LTS",
     "file": "mechs/light_02/light_02.glb",

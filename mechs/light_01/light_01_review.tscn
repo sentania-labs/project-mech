@@ -1,6 +1,6 @@
 [gd_scene load_steps=3 format=3]
 
-[ext_resource type="PackedScene" path="res://tools/art/light_review_stage.tscn" id="1"]
+[ext_resource type="PackedScene" path="res://tools/art/mech_review_stage.tscn" id="1"]
 [ext_resource type="PackedScene" path="res://mechs/light_01/light_01.glb" id="2"]
 
 [node name="light_01_review" instance=ExtResource("1")]

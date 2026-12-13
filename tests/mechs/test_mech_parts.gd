@@ -7,6 +7,12 @@ const REQUIRED_PARTS := [
 ]
 const LOCATIONS := ["head", "torso", "arm_left", "arm_right", "leg_left", "leg_right"]
 const FLOOR_TOLERANCE := 0.001
+const HEIGHT_RANGES := {
+	"light": Vector2(7.0, 9.0),
+	"medium": Vector2(9.0, 12.0),
+	"heavy": Vector2(12.0, 16.0),
+	"assault": Vector2(16.0, 22.0),
+}
 
 
 func test_light_01_parts() -> void:
@@ -15,6 +21,14 @@ func test_light_01_parts() -> void:
 
 func test_light_02_parts() -> void:
 	_check_model("light_02")
+
+
+func test_medium_01_parts() -> void:
+	_check_model("medium_01")
+
+
+func test_medium_02_parts() -> void:
+	_check_model("medium_02")
 
 
 func _check_model(id: String) -> void:
@@ -85,7 +99,10 @@ func _check_model(id: String) -> void:
 					"%s sole is at y=%f instead of y=0" % [part_name, lowest])
 
 	var height := model_highest - model_lowest
-	check(height >= 7.0 and height <= 9.0, "%s height %f m is outside the light class" % [id, height])
+	var weight_class := id.get_slice("_", 0)
+	var height_range: Vector2 = HEIGHT_RANGES[weight_class]
+	check(height >= height_range.x and height <= height_range.y,
+			"%s height %f m is outside the %s class" % [id, height, weight_class])
 	check(absf(model_lowest) < FLOOR_TOLERANCE, "%s geometry extends off the rest floor" % id)
 
 	for part_name in REQUIRED_PARTS:

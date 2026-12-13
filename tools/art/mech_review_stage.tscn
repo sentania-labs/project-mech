@@ -1,6 +1,6 @@
 [gd_scene load_steps=5 format=3]
 
-[ext_resource type="Script" path="res://tools/art/light_review.gd" id="1"]
+[ext_resource type="Script" path="res://tools/art/mech_review.gd" id="1"]
 
 [sub_resource type="Environment" id="Environment_review"]
 background_mode = 1
@@ -18,7 +18,7 @@ roughness = 0.88
 material = SubResource("Material_ground")
 size = Vector2(140, 140)
 
-[node name="LightMechReview" type="Node3D"]
+[node name="MechReview" type="Node3D"]
 script = ExtResource("1")
 
 [node name="WorldEnvironment" type="WorldEnvironment" parent="."]

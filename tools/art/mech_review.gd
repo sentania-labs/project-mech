@@ -28,13 +28,13 @@ func _ready() -> void:
 				matte.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
 				part.set_surface_override_material(surface, matte)
 	var view := OS.get_environment("MECH_REVIEW_VIEW")
-	_set_view(view if VIEWS.has(view) else "overview")
+	show_view(view if VIEWS.has(view) else "overview")
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
 	var key := event as InputEventKey
 	if key != null and key.pressed and not key.echo and key.keycode >= KEY_1 and key.keycode <= KEY_6:
-		_set_view(String(VIEWS.keys()[key.keycode - KEY_1]))
+		show_view(String(VIEWS.keys()[key.keycode - KEY_1]))
 
 
 func joint_names() -> Array[String]:
@@ -52,12 +52,12 @@ func show_joint(joint: String, angle: float, rear: bool) -> void:
 	_plant_pose()
 	var side := -1.0 if "_left" in joint else 1.0
 	var direction := Vector3(side, 0.20, 0.85 if rear else -0.85)
-	_set_camera(part.global_position, direction, 3.8)
+	_set_camera(part.global_position, direction, height * 0.475)
 
 
 func _set_camera(target: Vector3, direction: Vector3, size: float) -> void:
 	_camera.size = size
-	_camera.position = target + direction.normalized() * 25.0
+	_camera.position = target + direction.normalized() * height * 3.125
 	_camera.look_at(target)
 
 
@@ -84,7 +84,7 @@ func _plant_pose() -> void:
 	_model.position.y -= lowest
 
 
-func _set_view(view: String) -> void:
+func show_view(view: String) -> void:
 	_reset_pose()
 	if view.begins_with("pose"):
 		for node in _parts:
