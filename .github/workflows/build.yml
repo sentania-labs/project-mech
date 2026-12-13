@@ -2,6 +2,7 @@ name: build
 on:
   push:
     branches: [pilot, main]
+    tags: ['v*']
   workflow_dispatch:
 
 permissions:
@@ -93,8 +94,14 @@ jobs:
       # signing-secrets-present only knows the macOS secrets, so the Windows
       # guard is this check of the six Azure values the windows-sign action
       # takes. Values are tested, never printed.
+      #
+      # Signing is for releases only. It runs on a version tag and nowhere
+      # else: branch and manual builds are uploaded UNSIGNED and this step
+      # is skipped, so they never read the signing secrets. A tagged build
+      # that cannot be signed fails.
       - name: Check Windows signing secrets
         id: signing
+        if: startsWith(github.ref, 'refs/tags/v')
         env:
           AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
           AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
@@ -109,8 +116,8 @@ jobs:
             if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
           done
           if [ -n "$missing" ]; then
-            echo "available=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Windows signing secrets have no value here (missing:$missing); the build will be uploaded UNSIGNED"
+            echo "::error::A release build must be signed, and Windows signing secrets have no value here (missing:$missing)"
+            exit 1
           else
             echo "available=true" >> "$GITHUB_OUTPUT"
           fi
@@ -132,7 +139,7 @@ jobs:
 
   sign:
     needs: export
-    if: needs.export.outputs.signed == 'true'
+    if: startsWith(github.ref, 'refs/tags/v') && needs.export.outputs.signed == 'true'
     runs-on: windows-latest
     timeout-minutes: 15
     steps:
