@@ -2,7 +2,9 @@ class_name FallingPart
 extends Node3D
 ## A mech part knocked off its model: falls under gravity with a little spin
 ## until its lowest vertex meets the ground, bounces once, then tips over onto
-## the terrain (WreckSettle) and stays as wreckage.
+## the terrain (WreckSettle) and stays as wreckage. Aged by the battle's own
+## clock (BattleRunner.clock_delta): a paused battle leaves wreckage hanging
+## in mid-air and x2 drops it at double speed.
 
 const GRAVITY := 16.0
 ## Bounces only while younger than this (s).
@@ -36,8 +38,8 @@ func take(part: Node3D, xf: Transform3D, ground_provider: Object, push: Vector3,
 	_samples = WreckSettle.sample(part)
 
 
-func _process(delta: float) -> void:
-	advance(delta)
+func _process(_delta: float) -> void:
+	pass
 
 
 func advance(delta: float) -> void:

@@ -157,6 +157,10 @@ func handle(id: int, msg: Dictionary) -> void:
 				if s is int and s >= 0 and s < 1000000:
 					seed_value = s
 				_enter_battle()
+				if runner is ReplicaRunner:
+					# The battle starts in the session's clock: the visual
+					# interpolation eases from the first state on.
+					(runner as ReplicaRunner).session_open = true
 		"state":
 			if runner is ReplicaRunner:
 				if (runner as ReplicaRunner).apply_state(msg):
@@ -173,6 +177,9 @@ func handle(id: int, msg: Dictionary) -> void:
 			var s := NetProtocol.decode_session(msg)
 			if not s.is_empty():
 				_session = s
+				if runner is ReplicaRunner:
+					# The joiner's visual clock is the session's.
+					(runner as ReplicaRunner).session_open = String(s.get("state", "")) == "running"
 				if link.state == "connected":
 					show_banner(LanHost.banner_text(s, side))
 		"bye":
@@ -355,8 +362,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo or runner == null or link.state != "connected":
 		return
 	if k.keycode == KEY_P:
-		send({"t": "resume" if _session.get("state") == "paused" else "pause"}, 1)
+		toggle_pause()
 		get_viewport().set_input_as_handled()
+
+
+## P (and the battle scene's Space): ask the host to pause or resume.
+func toggle_pause() -> void:
+	send({"t": "resume" if _session.get("state") == "paused" else "pause"}, 1)
 
 
 func leave() -> void:

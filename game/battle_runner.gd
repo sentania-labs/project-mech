@@ -8,6 +8,11 @@ extends Node
 
 signal stepped(events: Array[Dictionary])
 signal finished(result: Dictionary)
+## The battle-time delta of this frame: 0 while paused or not stepping,
+## frame time x `speed_scale` otherwise (clamped to what the step cap can
+## carry). Display code (poses, effects, walkers) ages by this, never by
+## frame time, so it freezes and runs at speed with the battle.
+signal clock_delta(delta: float)
 
 const DataLoader = preload("res://data/loader.gd")
 const Skirmish = preload("res://tools/skirmish.gd")
@@ -25,6 +30,12 @@ var auto_sides: Array[int] = [2]
 ## False stops stepping from frame time (tests step by hand).
 var running := true
 var result: Dictionary = {}
+## Battle clock controls. `paused` freezes battle time (UI keeps running);
+## `speed_scale` scales the frame time fed into the accumulator (0.5, 1.0,
+## 2.0). Both go through `_process`'s own clock, never Engine.time_scale.
+## (Not named `speed`: that name collides with reserved Node property state.)
+var paused := false
+var speed_scale := 1.0
 
 var _accum := 0.0
 var _prev_xz: Dictionary = {}       # unit id -> Vector2
@@ -52,16 +63,26 @@ func setup(seed_value: int, sides_on_auto: Array[int], ground_provider: Object =
 
 
 func _process(delta: float) -> void:
-	if not running or battle == null or is_finished():
+	if battle == null or is_finished():
 		return
-	_accum += delta
-	var n := 0
-	while _accum >= Battle.DT and n < MAX_STEPS_PER_FRAME and not is_finished():
-		_accum -= Battle.DT
-		step_once()
-		n += 1
-	if n == MAX_STEPS_PER_FRAME:
-		_accum = minf(_accum, Battle.DT)
+	var battle_delta := 0.0
+	if running and not paused:
+		battle_delta = delta * speed_scale
+		_accum += battle_delta
+		var n := 0
+		while _accum >= Battle.DT and n < MAX_STEPS_PER_FRAME:
+			_accum -= Battle.DT
+			step_once()
+			n += 1
+			if is_finished():
+				break
+		if n == MAX_STEPS_PER_FRAME:
+			_accum = minf(_accum, Battle.DT)
+		# The cap clamps what the frame can carry: hand out that much so
+		# display time never outruns the battle (a missile would land before
+		# the simulation lands the shot).
+		battle_delta = minf(battle_delta, float(n) * Battle.DT)
+	clock_delta.emit(battle_delta)
 
 
 ## One battle step: orders for auto sides, step, events, result check.

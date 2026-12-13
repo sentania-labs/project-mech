@@ -279,7 +279,11 @@ func test_battle_hit_falls_off_at_real_camera_zooms() -> void:
 	capture.buffer_length = 1.0
 	AudioServer.add_bus_effect(bus, capture)
 	var peak_db: Array[float] = []
-	for zoom in [rig.zoom_distance, rig.max_zoom]:
+	# Two real zooms inside the audible range: the distance limit culls a
+	# cue entirely past it, so the far end of this test must stay within
+	# 700 m of the hit. The battle's full far view is a framing test, not
+	# an audio one.
+	for zoom in [rig.zoom_distance, minf(battle.FOLLOW_MAX_ZOOM, 300.0)]:
 		rig.set_zoom_distance(zoom)
 		await tree.physics_frame
 		capture.clear_buffer()

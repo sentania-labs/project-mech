@@ -8,6 +8,12 @@ extends BattleRunner
 
 var state_period := 1.0 / NetProtocol.STATE_RATE
 var has_state := false
+## The session's battle is running (set by LanClient on every session
+## change; open by default, because the first state packet only arrives
+## while the battle runs). While false the visual clock holds: the
+## interpolation must freeze with the battle, or a paused session still
+## walks the joiner's mechs.
+var session_open := true
 ## Packets dropped because a check failed.
 var rejected := 0
 ## Packets dropped because they were older than one already applied (a
@@ -26,8 +32,14 @@ func setup(seed_value: int, _sides_on_auto: Array[int], ground_provider: Object 
 	return true
 
 
+## The joiner's visual clock is the session's: while the session is not
+## running the interpolation holds still with the battle it draws, so a
+## paused session cannot leave the joiner's mechs walking. LanClient sets
+## `session_open` on every session change. It starts open: the first state
+## packet only arrives while the battle runs.
 func _process(delta: float) -> void:
-	_since += delta
+	if session_open:
+		_since += delta
 
 
 ## Never steps: the host runs the only battle.

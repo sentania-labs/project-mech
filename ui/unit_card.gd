@@ -4,6 +4,8 @@ extends PanelContainer
 ## slot badge, name, weight class, 6-location paper-doll, heat gauge + overheat alert, and weapons.
 
 signal card_clicked(unit_id, additive: bool)
+## Double-click on the card: host selects the unit and centres the camera on it.
+signal card_focused(unit_id)
 
 
 class HeatGauge extends Control:
@@ -147,6 +149,24 @@ var _normal_style: StyleBoxFlat = null
 var _selected_style: StyleBoxFlat = null
 var _slot_normal_style: StyleBoxFlat = null
 var _slot_selected_style: StyleBoxFlat = null
+
+## Double-click window and last left-click on this card.
+const DOUBLE_CLICK_SEC := 0.3
+const DOUBLE_CLICK_PX := 12.0
+
+var _last_click_time := -100.0
+var _last_click_pos := Vector2.ZERO
+## Monotonic time source for the double-click window (tests can rewind it).
+var _now_provider := Callable()
+
+
+## Override the clock the double-click window reads (tests).
+func set_now_provider(c: Callable) -> void:
+	_now_provider = c
+
+
+func _now() -> float:
+	return float(_now_provider.call()) if _now_provider.is_valid() else Time.get_ticks_msec() / 1000.0
 
 
 func _init(slot: int = 1) -> void:
@@ -343,6 +363,14 @@ func _gui_input(event: InputEvent) -> void:
 		var mb: InputEventMouseButton = event
 		if mb.pressed and mb.button_index == MOUSE_BUTTON_LEFT and unit_id != null:
 			card_clicked.emit(unit_id, mb.shift_pressed)
+			var now := _now()
+			if now - _last_click_time <= DOUBLE_CLICK_SEC \
+					and mb.position.distance_to(_last_click_pos) <= DOUBLE_CLICK_PX:
+				_last_click_time = -100.0
+				card_focused.emit(unit_id)
+			else:
+				_last_click_time = now
+				_last_click_pos = mb.position
 			accept_event()
 
 

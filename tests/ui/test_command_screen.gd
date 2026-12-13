@@ -289,6 +289,8 @@ func test_camera_rig_pan_rotate_zoom_limits() -> void:
 		rig.handle_input(_mouse_button(Vector2(400, 300), MOUSE_BUTTON_WHEEL_UP, true))
 	check_eq(rig.zoom_distance, rig.min_zoom, "wheel zoom-in clamps at min_zoom")
 
+	# Zoom out from min_zoom with no reset in between: the full reach from
+	# the closest to the farthest zoom the player can take.
 	for i in 60:
 		rig.handle_input(_mouse_button(Vector2(400, 300), MOUSE_BUTTON_WHEEL_DOWN, true))
 	check_eq(rig.zoom_distance, rig.max_zoom, "wheel zoom-out clamps at max_zoom")
@@ -562,16 +564,19 @@ func test_viewport_wheel_zoom_dispatches_once_per_tick() -> void:
 
 	var rig: CameraRig = demo.command_screen.camera_rig
 	check_eq(rig.zoom_distance, 84.0, "demo initial zoom is 84m")
-	check_eq(rig.zoom_step, 6.0, "demo zoom step is 6m")
+	check(is_equal_approx(rig.zoom_factor, 0.9), "demo zoom factor is 0.9")
 
 	tree.root.push_input(_mouse_button(Vector2(640, 300), MOUSE_BUTTON_WHEEL_UP, true))
 	tree.root.push_input(_mouse_button(Vector2(640, 300), MOUSE_BUTTON_WHEEL_UP, false))
-	check_eq(rig.zoom_distance, 78.0, "one wheel-up tick zooms by 6m (84 -> 78), not 12m")
+	check(is_equal_approx(rig.zoom_distance, 84.0 * 0.9),
+		"one wheel-up tick zooms once by the factor (84 -> %.1f), not double" % (84.0 * 0.9))
 
 	for _i in 4:
 		tree.root.push_input(_mouse_button(Vector2(640, 300), MOUSE_BUTTON_WHEEL_UP, true))
 		tree.root.push_input(_mouse_button(Vector2(640, 300), MOUSE_BUTTON_WHEEL_UP, false))
-	check_eq(rig.zoom_distance, 54.0, "five total wheel-up ticks zoom from 84m to 54m (not slammed to 20m limit)")
+	check(is_equal_approx(rig.zoom_distance, 84.0 * pow(0.9, 5.0)),
+		"five total wheel-up ticks zoom once each (84m -> %.1fm), not slammed to the limit"
+			% (84.0 * pow(0.9, 5.0)))
 
 	_teardown_node(demo)
 

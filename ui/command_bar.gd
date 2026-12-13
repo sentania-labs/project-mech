@@ -5,6 +5,8 @@ extends PanelContainer
 ## Scales typography and dimensions cleanly across 1280x720 and 1920x1080+.
 
 signal unit_card_selected(unit_id, additive: bool)
+## Double-click on a card: select that unit and focus the camera on it.
+signal unit_card_focused(unit_id)
 signal stop_requested()
 
 const BASE_BAR_HEIGHT := 214.0
@@ -32,6 +34,7 @@ var cards: Array[UnitCard] = []
 var map_panel: PanelContainer = null
 var map_label: Label = null
 var stop_button: Button = null
+var speed_label: Label = null
 var ui_scale := 1.0
 
 var _bg_style: StyleBoxFlat = null
@@ -113,6 +116,13 @@ func _build_bar() -> void:
 	stop_button.pressed.connect(func() -> void: stop_requested.emit())
 	_strip_hbox.add_child(stop_button)
 
+	# Current game speed (set by the host; hidden until the host sets it).
+	speed_label = Label.new()
+	speed_label.text = ""
+	speed_label.visible = false
+	speed_label.add_theme_color_override("font_color", Color(0.64, 0.84, 0.96))
+	_strip_hbox.add_child(speed_label)
+
 	_last_order_label = Label.new()
 	_last_order_label.text = ""
 	_last_order_label.add_theme_color_override("font_color", Color(0.94, 0.82, 0.42))
@@ -138,6 +148,7 @@ func _build_bar() -> void:
 		var card := UnitCard.new(i + 1)
 		card.size_flags_stretch_ratio = 1.0
 		card.card_clicked.connect(func(uid, additive: bool) -> void: unit_card_selected.emit(uid, additive))
+		card.card_focused.connect(func(uid) -> void: unit_card_focused.emit(uid))
 		_cards_row.add_child(card)
 		cards.append(card)
 
@@ -208,6 +219,7 @@ func apply_viewport_scale(viewport_size: Vector2) -> void:
 	_title_label.add_theme_font_size_override("font_size", px_12)
 	_selection_summary.add_theme_font_size_override("font_size", px_12)
 	stop_button.add_theme_font_size_override("font_size", px_12)
+	speed_label.add_theme_font_size_override("font_size", px_12)
 	_last_order_label.add_theme_font_size_override("font_size", px_12)
 	map_label.add_theme_font_size_override("font_size", px_14)
 	map_panel.custom_minimum_size = Vector2(roundf(78.0 * ui_scale), 0.0)
@@ -223,6 +235,31 @@ func apply_viewport_scale(viewport_size: Vector2) -> void:
 func set_last_order_text(text: String) -> void:
 	if _last_order_label != null:
 		_last_order_label.text = text
+
+
+func get_last_order_text() -> String:
+	return _last_order_label.text if _last_order_label != null else ""
+
+
+func get_speed_text() -> String:
+	return speed_label.text if speed_label != null else ""
+
+
+## Show the current battle speed in the strip (e.g. "SPEED x0.5", "PAUSED").
+## Hidden until the host sets it, so scenes without a battle clock stay clean.
+func set_speed_text(text: String) -> void:
+	if speed_label == null:
+		return
+	speed_label.text = text
+	speed_label.visible = not text.is_empty()
+	# Off-nominal speeds stand out from the grey strip: amber at half,
+	# orange at double, plain blue at normal.
+	if text.contains("x0.5"):
+		speed_label.add_theme_color_override("font_color", Color(0.95, 0.75, 0.35))
+	elif text.contains("x2.0"):
+		speed_label.add_theme_color_override("font_color", Color(0.98, 0.62, 0.30))
+	else:
+		speed_label.add_theme_color_override("font_color", Color(0.64, 0.84, 0.96))
 
 
 func refresh(view: UnitView, selected_ids: Array) -> void:

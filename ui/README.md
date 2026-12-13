@@ -6,8 +6,8 @@ Real-time squad command screen with an overhead 3D camera rig, unit selection, o
 
 - **Pan**: `WASD` / Arrow keys / Top, Left, Right screen edges (`S` is strictly pan back; edge scroll is suppressed over the bottom command bar and while box-dragging).
 - **Rotate**: `Q` / `E` or Middle-mouse drag (`Shift` + Middle-drag tilts pitch).
-- **Zoom**: Mouse wheel (clamped between `min_zoom` and `max_zoom`).
-- **Select**: Left-click unit (`Shift`+click adds/toggles), drag selection box, number keys `1`-`4`, or click squad cards.
+- **Zoom**: Mouse wheel or `+` / `-` keys, toward the cursor, clamped between `min_zoom` and `max_zoom`; each tick multiplies the distance by `zoom_factor` so the zoom eases proportionally at any distance.
+- **Select**: Left-click unit (`Shift`+click adds/toggles), drag selection box, number keys `1`-`4`, or click squad cards. Double-click a squad card to centre the camera on that unit.
 - **Orders**: Right-click ground for `move`, right-click enemy for `attack`, `X` key or `HALT [X]` button for `stop`.
 
 ## Interfaces for Battle Integration

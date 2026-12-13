@@ -23,13 +23,16 @@ func _free(node: Node) -> void:
 
 
 ## Step the battle and draw it as a frame would, `seconds` of battle time.
+## The runner's own _process is not driven (the frame cap would distort a
+## fast-forward), so the battle clock's other listeners get the same delta:
+## display walkers, weapon effects and falling wreckage.
 func _play(scene: Node, seconds: float) -> void:
 	for i in int(round(seconds * Battle.STEPS_PER_SECOND)):
 		if scene.runner.is_finished():
 			return
 		scene.runner.step_once()
 		scene._process(Battle.DT)
-		scene.effects.advance(Battle.DT)
+		scene.runner.clock_delta.emit(Battle.DT)
 
 
 func test_scene_loads_and_steps_30_seconds() -> void:
