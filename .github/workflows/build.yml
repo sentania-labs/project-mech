@@ -1,0 +1,129 @@
+name: build
+on:
+  push:
+    branches: [pilot, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.7.2
+    outputs:
+      signed: ${{ steps.signing.outputs.available }}
+      short: ${{ steps.vars.outputs.short }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Short commit hash
+        id: vars
+        run: echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Cache Godot binary
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/godot
+          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q /tmp/godot.zip -d ~/godot
+          mv "$HOME/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot/godot"
+          chmod +x ~/godot/godot
+      - name: Put godot on PATH
+        run: echo "$HOME/godot" >> "$GITHUB_PATH"
+      - name: Cache export templates
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/godot/export_templates/${{ env.GODOT_VERSION }}.stable
+          key: godot-templates-${{ env.GODOT_VERSION }}
+      - name: Download export templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          curl -fsSL -o /tmp/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          unzip -jo /tmp/templates.tpz \
+            templates/version.txt \
+            templates/windows_release_x86_64.exe \
+            templates/windows_release_x86_64_console.exe \
+            -d "$dest"
+          rm /tmp/templates.tpz
+      - name: Import project
+        run: tools/import.sh
+      - name: Export Windows build
+        run: |
+          mkdir -p builds/windows
+          godot --headless --path . --export-release "Windows Desktop" builds/windows/project-mech.exe
+          test -s builds/windows/project-mech.exe
+          file builds/windows/project-mech.exe
+      # signing-secrets-present only knows the macOS secrets, so the Windows
+      # guard is this check of the six Azure values the windows-sign action
+      # takes. Values are tested, never printed.
+      - name: Check Windows signing secrets
+        id: signing
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          missing=""
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET \
+                      ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; do
+            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Windows signing secrets have no value here (missing:$missing); the build will be uploaded UNSIGNED"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload UNSIGNED Windows build
+        if: steps.signing.outputs.available != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-mech-windows-UNSIGNED-${{ steps.vars.outputs.short }}
+          path: builds/windows/project-mech.exe
+          if-no-files-found: error
+      - name: Upload Windows build for signing
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-mech-windows-unsigned-input-${{ steps.vars.outputs.short }}
+          path: builds/windows/project-mech.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: export
+    if: needs.export.outputs.signed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project-mech-windows-unsigned-input-${{ needs.export.outputs.short }}
+          path: dist
+      - uses: sentania-labs/.github/.github/actions/windows-sign@899421db1380620b2d4e2d8ac8b6acf16fe15b99 # sentania-labs/.github main, 2026-11-26
+        with:
+          files: ${{ github.workspace }}\dist\project-mech.exe
+          endpoint: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: project-mech-windows-signed-${{ needs.export.outputs.short }}
+          path: dist/project-mech.exe
+          if-no-files-found: error

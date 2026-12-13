@@ -4,7 +4,7 @@ config_version=5
 [application]
 
 config/name="project-mech"
-run/main_scene="res://scenes/sandbox.tscn"
+run/main_scene="res://scenes/main_menu.tscn"
 config/features=PackedStringArray("4.7", "Forward Plus")
 
 [rendering]
