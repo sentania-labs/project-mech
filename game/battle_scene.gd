@@ -470,6 +470,9 @@ func _show_summary(result: Dictionary) -> void:
 		summary.setup.player_side = player_side
 		summary.setup.both_auto = both_auto
 		summary.setup.seed_value = seed_value
+		# Review finding 9: nothing adds this stand-in to the tree, so the
+		# summary frees it directly when it goes (queue_free would not).
+		summary.frees_setup = true
 	summary.battle_scene = scene_file_path
 	summary.lan = lan
 	# The joiner's replica never steps, so it has no per-unit numbers: the

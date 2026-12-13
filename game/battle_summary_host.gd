@@ -26,6 +26,15 @@ var joiner := false
 ## battle scene stays in the tree (it owns the connection), hidden under
 ## this summary; "Back to start" frees it together with the summary.
 var battle: Node = null
+## True when `setup` is a stand-in the battle scene allocated but never
+## added to the tree (review finding 9): free it directly when this host
+## goes, it cannot leak through the tree.
+var frees_setup := false
+
+
+func _exit_tree() -> void:
+	if frees_setup and setup != null and is_instance_valid(setup):
+		setup.free()
 
 
 func _ready() -> void:

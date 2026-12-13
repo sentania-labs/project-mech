@@ -22,6 +22,13 @@ var _squad_titles: Dictionary = {}  # side -> Label
 ## group, so choosing side one while side two was selected left both
 ## pressed).
 var _side_group := ButtonGroup.new()
+
+
+func _exit_tree() -> void:
+	# Review finding 9: the group is a RefCounted held by this screen; the
+	# scene frees it with the screen, but a stand-in that never entered the
+	# tree (the summary's fallback setup) would leak it, so release it here.
+	_side_group = null
 ## The loader result for this screen, shared by the squad panels.
 var _data: Dictionary = {}
 
