@@ -15,11 +15,19 @@ func test_replica_follows_host() -> void:
 	host.stepped.connect(func(events: Array[Dictionary]) -> void:
 		rep.apply_events(NetProtocol.unpack(NetProtocol.pack(NetProtocol.encode_events(host.battle, events)))))
 	var steps := 0
-	while steps < 90 * Battle.STEPS_PER_SECOND and not host.is_finished():
+	# Concede before the fight can resolve on its own: the check below is
+	# about the concede travelling to the replica, and which side wins a
+	# seed is a balance question, not this test's.
+	var conceded := false
+	while steps < 30 * Battle.STEPS_PER_SECOND and not host.is_finished():
 		host.step_once()
 		steps += 1
 		if steps % 3 == 0:
 			check(rep.apply_state(NetProtocol.unpack(NetProtocol.pack(NetProtocol.encode_state(host.battle)))), "state")
+		if steps == 15 * Battle.STEPS_PER_SECOND and not conceded:
+			conceded = true
+			host.concede(1, "side two disconnected")
+	check(host.is_finished(), "the battle ended (by concede)")
 	rep.apply_state(NetProtocol.encode_state(host.battle))
 	check_eq(rep.rejected, 0, "nothing rejected")
 	check(seen.has("weapon_fired") and seen.has("hit"), "events reached the replica: %s" % str(seen.keys()))
@@ -36,7 +44,6 @@ func test_replica_follows_host() -> void:
 	rep.step_once()
 	rep.advance(5.0)
 	check_eq(rep.battle.time(), t, "never steps")
-	host.concede(1, "side two disconnected")
 	check(rep.apply_result(NetProtocol.encode_result(host.result)), "result")
 	check_eq(rep.result.winner, 1, "winner")
 	check_eq(rep.result.reason, "side two disconnected", "reason")
