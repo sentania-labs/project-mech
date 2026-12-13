@@ -105,6 +105,12 @@ func is_friendly(_unit_id) -> bool:
 	return false
 
 
+## True if the player's side has spotted this unit (enemies are only shown
+## once seen). Friendly units are always known.
+func is_spotted(_unit_id) -> bool:
+	return false
+
+
 func is_destroyed(_unit_id) -> bool:
 	return false
 

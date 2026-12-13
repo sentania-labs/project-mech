@@ -32,6 +32,8 @@ func test_broken_definitions_report_files_and_fields() -> void:
 		"weapons/broken.json: reload_time: expected a finite positive number",
 		"weapons/broken.json: optimal_range: ranges must satisfy",
 		"weapons/broken.json: shots_per_salvo: expected a whole number",
+		"weapons/bad_indirect.json: indirect: expected a boolean",
+		"weapons/bad_indirect_kind.json: indirect: only missile racks",
 		"units/broken_unit.json: weapon_mounts[0].weapon_id: unknown weapon 'absent_weapon'",
 	]:
 		check(message in diagnostics, "expected %s in %s" % [message, diagnostics])

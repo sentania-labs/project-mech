@@ -122,6 +122,9 @@ func start() -> void:
 		d.setup(u, runner.ground, wreck_root)
 		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0)
 		displays[u.id] = d
+		# Enemies are hidden until the player's side has spotted them.
+		if u.side != player_side:
+			d.visible = false
 		view.heights[u.id] = d.height
 		command_screen.register_unit_visual(u.id, d.body)
 	effects.displays = displays
@@ -228,6 +231,9 @@ func _process(delta: float) -> void:
 		# collapse) age only on the battle clock (clock_delta -> tick_clock),
 		# so they freeze while paused and run at speed_scale with the sim.
 		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0)
+		# Enemies are only drawn once the player's side has spotted them.
+		if u.side != player_side:
+			d.visible = runner.battle.is_spotted(player_side, u)
 	# The follow camera is UI, not simulation: it eases on real time so it
 	# keeps panning smoothly while the battle is paused.
 	if both_auto and not runner.is_finished():

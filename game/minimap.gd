@@ -133,6 +133,9 @@ func _draw() -> void:
 		draw_texture_rect(_terrain, r, false)
 	draw_rect(r, Color(0.4, 0.46, 0.5), false, 1.0)
 	for u in runner.battle.units:
+		# Enemy units appear only once the player's side has spotted them.
+		if u.side != player_side and not runner.battle.is_spotted(player_side, u):
+			continue
 		var p := _to_map(runner.display_xz(u), r)
 		var c: Color = MechDisplay.SIDE_COLOURS.get(u.side, Color.WHITE)
 		if u.destroyed:

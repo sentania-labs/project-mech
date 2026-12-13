@@ -2,6 +2,7 @@
   "id": "flit_missile",
   "display_name": "Flit Missile Rack",
   "kind": "missile",
+  "indirect": true,
   "damage": 3,
   "heat_per_shot": 2,
   "reload_time": 1.8,

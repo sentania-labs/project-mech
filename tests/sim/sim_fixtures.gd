@@ -35,6 +35,7 @@ static func weapons() -> Dictionary:
 		"cannon": _weapon(2, 2, 2.0, 0, 120, 300, 600, 1),
 		"laser": _weapon(1, 1, 1.0, 0, 120, 250, 0, 1),
 		"rockets": _weapon(1, 1, 3.0, 20, 120, 200, 200, 3),
+		"arc_rack": _weapon(1, 1, 3.0, 20, 120, 400, 200, 3).merged({"indirect": true}),
 		"gun": _weapon(1, 1, 1.0, 0, 120, 150, 500, 1),
 		"scout_gun": _weapon(3, 2, 1.0, 0, 90, 200, 0, 1),
 		"touch": _weapon(1, 0, 1.0, 0, 0.25, 1.0, 0, 1),

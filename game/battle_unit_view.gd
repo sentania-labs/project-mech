@@ -58,6 +58,13 @@ func is_friendly(unit_id) -> bool:
 	return u != null and u.side == player_side
 
 
+func is_spotted(unit_id) -> bool:
+	var u := _unit(unit_id)
+	if u == null or u.side == player_side:
+		return u != null
+	return runner.battle.is_spotted(player_side, u)
+
+
 func is_destroyed(unit_id) -> bool:
 	var u := _unit(unit_id)
 	return u == null or u.destroyed

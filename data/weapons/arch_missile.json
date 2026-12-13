@@ -2,6 +2,7 @@
   "id": "arch_missile",
   "display_name": "Arch Missile Rack",
   "kind": "missile",
+  "indirect": true,
   "damage": 4,
   "heat_per_shot": 2,
   "reload_time": 4,

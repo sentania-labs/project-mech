@@ -2,6 +2,7 @@
   "id": "bank_rocket",
   "display_name": "Bank Rocket Rack",
   "kind": "missile",
+  "indirect": true,
   "damage": 5,
   "heat_per_shot": 3,
   "reload_time": 4,

@@ -25,6 +25,14 @@ const CRAWL_FACTOR := 0.2
 ## Fraction of turn rate with one leg gone.
 const CRAWL_TURN_FACTOR := 0.5
 
+## Fraction of top speed the unit stands at, used as cockpit height when a
+## shot is fired. The target is taken at its centre of mass, `height`.
+const COCKPIT_HEIGHT_FRACTION := 0.8
+## Sensor range in metres: a side spots enemies it has line of sight to
+## within this distance. A single constant for all units until sensors are
+## real data.
+const SENSOR_RANGE := 800.0
+
 enum Order { STOP, MOVE, ATTACK }
 
 var id: int = -1

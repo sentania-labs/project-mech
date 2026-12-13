@@ -86,7 +86,10 @@ func test_foreign_units_are_ignored() -> void:
 	b.damage_location(foreign, "torso", 10.0)
 	check_eq(foreign.armour["torso"], 30.0, "foreign unit undamaged")
 	check_eq(local.armour["torso"], 30.0, "local unit undamaged")
-	check_eq(b.events.size(), 0, "no events recorded")
+	# Spotting is new: the two local units spot each other. Nothing else may
+	# be recorded, and nothing may concern the foreign unit.
+	var own_events: Array = b.events.filter(func(e): return e["type"] != "spotted")
+	check_eq(own_events.size(), 0, "no events recorded beyond spotting")
 	b.order_move(foreign, Vector2(5, 5))
 	check_eq(foreign.order, SimUnit.Order.STOP, "move on foreign unit refused")
 
