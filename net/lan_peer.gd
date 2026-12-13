@@ -187,6 +187,13 @@ func leave() -> void:
 	close_peer()
 
 
+## P in the battle: pause or resume the session. The host flips the session
+## itself; the joiner asks the host (see LanClient). The battle scene's Space
+## calls this too, so both paths go through the same LAN pause.
+func toggle_pause() -> void:
+	pass
+
+
 static func side_word(s: int) -> String:
 	return "side one" if s == 1 else "side two"
 

@@ -264,6 +264,103 @@ func test_speed_scales_the_runner_clock() -> void:
 	runner.free()
 
 
+# --- Pause and speed in a LAN game ------------------------------------------
+
+
+## The battle scene with a LAN peer attached (no sockets: send_hook takes
+## every packet), like tests/net/test_lan_scene.gd.
+func _battle_with_lan(lan: LanPeer) -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	scene.lan = lan
+	tree.root.add_child(scene)
+	scene.add_child(lan)
+	scene.start()
+	return scene
+
+
+func test_lan_space_pauses_through_the_session_not_the_runner() -> void:
+	var host := LanHost.new()
+	host.seed_value = 7
+	host.send_hook = func(_m: Dictionary, _peer: int, _unreliable: bool) -> void:
+		pass
+	var scene := _battle_with_lan(host)
+	host.session.joiner_joined(0.0)
+	host.session.start(0.0)
+	host._sync_runner()
+
+	# Space does exactly what P does: the session pauses, the runner's own
+	# pause flag stays untouched (the joiner never runs the battle).
+	check(scene.handle_key(KEY_SPACE), "Space handled")
+	check_eq(host.session.state, "paused", "the session paused")
+	check(not scene.runner.paused, "runner.paused untouched in a LAN game")
+	check(not scene.runner.running, "the session stop froze the battle")
+	check(host.banner.visible and host.banner.text.contains("PAUSED"), "banner shows the pause")
+
+	# Space again resumes: the session counts down first, then runs.
+	scene.handle_key(KEY_SPACE)
+	check_eq(host.session.state, "countdown", "Space resumed the session (counting down)")
+	host.session.tick(host.now() + 10.0)
+	host._sync_runner()
+	check_eq(host.session.state, "running", "the countdown ended in a running session")
+	check(host.runner.running, "the battle runs again")
+
+	# P still works on the host.
+	host.toggle_pause()
+	check_eq(host.session.state, "paused", "P still pauses")
+	_free(scene)
+
+
+func test_lan_joiner_space_asks_the_host_and_speed_is_refused() -> void:
+	var client := LanClient.new()
+	client.seed_value = 7
+	client._conn_welcomed = true
+	var sent: Array = []
+	client.send_hook = func(m: Dictionary, peer: int, _unreliable: bool) -> void:
+		sent.append({"msg": m, "peer": peer})
+	var scene := _battle_with_lan(client)
+	check(scene.runner is ReplicaRunner, "joiner runs no battle of its own")
+
+	# Space sends the same packet P would.
+	check(scene.handle_key(KEY_SPACE), "Space handled")
+	check_eq(sent.size(), 1, "one packet sent")
+	check_eq(sent[0].msg, {"t": "pause"}, "Space asks the host to pause")
+	check_eq(sent[0].peer, 1, "asked of the host")
+	check(not scene.runner.paused, "the joiner never touches runner.paused")
+
+	# The host's answer shows in the banner.
+	client.link.connected(0.0)
+	client.handle(1, {"t": "session", "state": "paused", "by": 1, "left": 0.0})
+	check(client.banner.visible and client.banner.text.contains("PAUSED"), "banner shows the pause")
+	sent.clear()
+	scene.handle_key(KEY_SPACE)
+	check_eq(sent[0].msg, {"t": "resume"}, "Space again asks to resume")
+
+	# Speed keys are refused: the label says so, the runner's speed is 1.
+	check(scene.handle_key(KEY_3, true), "Shift+3 consumed (refused)")
+	check_eq(scene.runner.speed_scale, 1.0, "speed unchanged")
+	check_eq(scene.command_screen.command_bar.get_speed_text(), "SPEED: LAN",
+		"label explains the refusal")
+	_free(scene)
+
+
+func test_lan_host_speed_is_refused() -> void:
+	var host := LanHost.new()
+	host.seed_value = 7
+	host.send_hook = func(_m: Dictionary, _peer: int, _unreliable: bool) -> void:
+		pass
+	var scene := _battle_with_lan(host)
+	host.session.joiner_joined(0.0)
+	host.session.start(0.0)
+	host._sync_runner()
+	check(scene.handle_key(KEY_2, true), "Shift+2 consumed (refused)")
+	check_eq(scene.runner.speed_scale, 1.0, "host speed unchanged in a LAN game")
+	check_eq(scene.command_screen.command_bar.get_speed_text(), "SPEED: LAN",
+		"label explains the refusal")
+	_free(scene)
+
+
 # --- Minimap ----------------------------------------------------------------
 
 
