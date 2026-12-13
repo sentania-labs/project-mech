@@ -52,26 +52,26 @@ func on_events(events: Array[Dictionary]) -> void:
 				var loc := "torso"
 				if i + 1 < events.size() and events[i + 1].type == "hit":
 					loc = String(events[i + 1].location)
-				var at := _target_point(int(e.target), loc)
+				var at := target_point(int(e.target), loc)
 				if float(e.flight_time) <= 0.0:
-					_spawn_line(int(e.unit), int(e.mount), at, _shot_index(events, i))
-					_spawn_flash(at, _kind(String(e.weapon)), _shot_index(events, i) * SALVO_GAP)
+					_spawn_line(int(e.unit), int(e.mount), at, shot_index(events, i))
+					_spawn_flash(at, _kind(String(e.weapon)), shot_index(events, i) * SALVO_GAP)
 				else:
 					# The round arrives now (its flight ends at the landing step):
 					# finish it on the location it hit, flash there.
 					_land_round(int(e.unit), int(e.mount), loc)
-					_spawn_flash(at, _kind(String(e.weapon)), _shot_index(events, i) * IMPACT_GAP)
+					_spawn_flash(at, _kind(String(e.weapon)), shot_index(events, i) * IMPACT_GAP)
 			"shot_missed":
-				var miss := _miss_point(int(e.unit), int(e.target), _shot_index(events, i))
+				var miss := miss_point(int(e.unit), int(e.target), shot_index(events, i))
 				if float(e.flight_time) <= 0.0:
-					_spawn_line(int(e.unit), int(e.mount), miss, _shot_index(events, i))
-					_spawn_puff(miss, _shot_index(events, i) * SALVO_GAP)
+					_spawn_line(int(e.unit), int(e.mount), miss, shot_index(events, i))
+					_spawn_puff(miss, shot_index(events, i) * SALVO_GAP)
 				else:
-					_spawn_puff(miss, _shot_index(events, i) * IMPACT_GAP)
+					_spawn_puff(miss, shot_index(events, i) * IMPACT_GAP)
 
 
 ## Which shot of its salvo event `i` is (0 for the first of that mount this batch).
-func _shot_index(events: Array[Dictionary], i: int) -> int:
+func shot_index(events: Array[Dictionary], i: int) -> int:
 	var n := 0
 	for j in i:
 		var o := events[j]
@@ -89,12 +89,12 @@ func _display(uid: int) -> MechDisplay:
 	return displays.get(uid) as MechDisplay
 
 
-func _target_point(uid: int, loc: String) -> Vector3:
+func target_point(uid: int, loc: String) -> Vector3:
 	var d := _display(uid)
 	return d.location_point(loc) if d != null else Vector3.ZERO
 
 
-func _muzzle(uid: int, mount: int) -> Vector3:
+func muzzle(uid: int, mount: int) -> Vector3:
 	var d := _display(uid)
 	var u := runner.battle.get_unit(uid)
 	if d == null or u == null:
@@ -104,7 +104,7 @@ func _muzzle(uid: int, mount: int) -> Vector3:
 
 ## A deterministic point near the target where a miss goes: on the ground a
 ## few metres beside or behind it.
-func _miss_point(shooter: int, target: int, index: int) -> Vector3:
+func miss_point(shooter: int, target: int, index: int) -> Vector3:
 	var t := _display(target)
 	var s := _display(shooter)
 	if t == null or s == null:
@@ -124,7 +124,7 @@ func _spawn_line(shooter: int, mount: int, to: Vector3, index: int) -> void:
 	if u == null:
 		return
 	var kind := _kind(String(u.weapons[mount].weapon_id))
-	var from := _muzzle(shooter, mount)
+	var from := muzzle(shooter, mount)
 	var m := MeshInstance3D.new()
 	m.mesh = _box
 	m.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -159,9 +159,9 @@ func _spawn_projectiles(e: Dictionary) -> void:
 		var hit := rolls[i] if i < rolls.size() else true
 		var delay := round_delay(i, n, travel)
 		_items.append({"node": m, "kind": "projectile", "delay": delay, "age": 0.0,
-			"life": travel - delay, "from": _muzzle(shooter, mount), "shooter": shooter,
+			"life": travel - delay, "from": muzzle(shooter, mount), "shooter": shooter,
 			"target": target, "mount": mount, "hit": hit, "index": i, "weapon_kind": kind,
-			"loc": "torso", "landed": false, "miss_at": _miss_point(shooter, target, i)})
+			"loc": "torso", "landed": false, "miss_at": miss_point(shooter, target, i)})
 
 
 ## Launch delay of round `i` of `n` in a salvo flying `travel` seconds: rounds
@@ -186,7 +186,7 @@ func _land_round(shooter: int, mount: int, loc: String) -> void:
 
 ## Where a round is at fraction `k` of its flight.
 func round_point(it: Dictionary, k: float) -> Vector3:
-	var to: Vector3 = _target_point(it.target, it.loc) if it.hit else it.miss_at
+	var to: Vector3 = target_point(it.target, it.loc) if it.hit else it.miss_at
 	var from: Vector3 = it.from
 	var p := from.lerp(to, k)
 	# Missiles climb a little and come down on the target.

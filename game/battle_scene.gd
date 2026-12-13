@@ -91,7 +91,7 @@ func start() -> void:
 	effects.runner = runner
 	add_child(effects)
 
-	command_screen = CommandScreen.new()
+	command_screen = preload("res://audio/sound_command_screen.gd").new()
 	command_screen.name = "CommandScreen"
 	add_child(command_screen)
 	# In auto mode the screen gets no sink: it shows state but confirms no orders.
@@ -111,6 +111,9 @@ func start() -> void:
 
 	_setup_camera()
 	_build_hud()
+	var audio := BattleAudio.new()
+	add_child(audio)
+	audio.setup(runner, effects, displays, player_side)
 
 
 func _setup_camera() -> void:
