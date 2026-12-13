@@ -2,6 +2,8 @@ extends TestCase
 
 const Generator := preload("res://terrain/generate_heightmap.gd")
 const Battlefield := preload("res://terrain/battlefield.tscn")
+const SimFixtures := preload("res://tests/sim/sim_fixtures.gd")
+const DataLoader := preload("res://data/loader.gd")
 
 
 func test_height_matches_grid_samples_and_edges() -> void:
@@ -48,10 +50,10 @@ func test_lake_river_and_hill_depths() -> void:
 
 func test_mech_wades_across_river() -> void:
 	var ground := TerrainGround.new()
-	var battle := Battle.new(1, ground)
+	var battle := SimFixtures.battle(1, ground)
 	var start := Vector2(42, -235)
 	var finish := Vector2(115, -235)
-	var unit := battle.add_unit({}, 1, start, -PI / 2.0)
+	var unit := battle.add_unit(SimFixtures.mech_def(), 1, start, -PI / 2.0)
 	battle.order_move(unit, finish)
 	var deepest := 0.0
 	for step in 20 * Battle.STEPS_PER_SECOND:
@@ -61,6 +63,49 @@ func test_mech_wades_across_river() -> void:
 	check(deepest > 0.4, "Wades through the channel")
 	check(unit.position.distance_to(finish) <= Battle.ARRIVE_RADIUS, "Reaches the far bank")
 	check_eq(ground.water_depth_at(unit.position.x, unit.position.y), 0.0, "Ends on dry land")
+
+
+func test_real_mech_slows_on_hill_and_in_river() -> void:
+	var data := DataLoader.load_all()
+	var definition: Dictionary = data.units.get("light_01", {})
+	if definition.is_empty():
+		check(false, "Could not load light_01: %s" % [data.errors])
+		return
+	var ground := TerrainGround.new()
+	var battle := Battle.new(1, data.weapons, ground)
+	# Head east across the western ridge, its foot, and the northern river.
+	var start := Vector2(-400, -160)
+	var finish := Vector2(122, -160)
+	var unit := battle.add_unit(definition, 1, start, SimUnit.heading_toward(finish - start))
+	if unit == null:
+		check(false, "Battle rejected the loaded light_01 definition")
+		return
+	battle.order_move(unit, finish)
+	var flat_speed := 0.0
+	var hill_speed := 0.0
+	var river_speed := 0.0
+	for step in 50 * Battle.STEPS_PER_SECOND:
+		# The step uses terrain at the unit's starting position.
+		var point := unit.position
+		var slope := ground.slope_at(point.x, point.y)
+		var depth := ground.water_depth_at(point.x, point.y)
+		battle.step()
+		if unit.order == SimUnit.Order.STOP:
+			break
+		if depth == 0.0 and slope <= 3.0:
+			flat_speed = maxf(flat_speed, unit.speed)
+		elif depth == 0.0 and slope >= 25.0:
+			hill_speed = maxf(hill_speed, unit.speed)
+		elif depth >= 0.8 and slope <= 5.0:
+			# A nearly level bed isolates wading from the effect of slope.
+			river_speed = maxf(river_speed, unit.speed)
+	check(flat_speed > 0.9 * unit.max_speed, "Dry flat speed %.2f m/s" % flat_speed)
+	check(hill_speed > 0.0 and hill_speed < 0.85 * flat_speed,
+			"Dry hill %.2f m/s versus dry flat %.2f m/s" % [hill_speed, flat_speed])
+	check(river_speed > 0.0 and river_speed < 0.85 * flat_speed,
+			"Wet riverbed %.2f m/s versus dry flat %.2f m/s" % [river_speed, flat_speed])
+	check(unit.position.distance_to(finish) <= Battle.ARRIVE_RADIUS, "Reached the far bank")
+	check_eq(ground.water_depth_at(unit.position.x, unit.position.y), 0.0, "Ended on dry ground")
 
 
 func test_generation_matches_checked_in_seed() -> void:

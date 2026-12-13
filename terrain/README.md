@@ -5,10 +5,17 @@ the XZ plane. Samples are 5 metres apart. The surface of the lake and
 river is at `y = 0`.
 
 Instance `terrain/battlefield.tscn` at the world origin and pass
-`TerrainGround.new()` to `Battle.new()` for matching heights, slopes and
-water depths. `TerrainGround` can also take the same `TerrainHeightmap`
-resource you assign to the scene. Outside the grid, height and slope use
-the closest point on the edge and water depth is zero.
+`TerrainGround.new()` as the third argument to `Battle.new()` for matching
+heights, slopes and water depths.
+
+```gdscript
+var data := preload("res://data/loader.gd").load_all()
+var battle := Battle.new(seed_value, data.weapons, TerrainGround.new())
+```
+
+`TerrainGround` can also take the same `TerrainHeightmap` resource you
+assign to the scene. Outside the grid, height and slope use the closest
+point on the edge and water depth is zero.
 
 Regenerate the tracked resource with Godot 4.7.2 using the default seed
 of `65231`.
