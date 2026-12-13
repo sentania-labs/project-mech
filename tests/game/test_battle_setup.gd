@@ -166,6 +166,81 @@ func test_keyboard_tab_and_enter_work() -> void:
 	_free(setup)
 
 
+## Review finding 7, through the GUI event path (the old keyboard test
+## called the unhandled handler directly and missed these): choosing a side
+## with Enter presses that toggle only; one shared group keeps exactly one
+## toggle pressed; Enter in the seed field starts the battle.
+func test_side_toggle_and_seed_field_enter() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	await tree.process_frame
+	var side_one: Button = setup.find_child("Side1Button", true, false)
+	var side_two: Button = setup.find_child("Side2Button", true, false)
+	check(side_one != null and side_two != null, "both toggles")
+	# Choose side one (the GUI path, not a property poke).
+	side_one.button_pressed = true
+	side_one.pressed.emit()
+	check_eq(setup.player_side, 1, "side one chosen")
+	check(not side_two.button_pressed, "side two no longer pressed (one shared group)")
+	# Enter on a focused toggle chooses, it does not start the battle.
+	var confirmed := [0]
+	setup.setup_confirmed.connect(func() -> void: confirmed[0] += 1)
+	side_two.grab_focus()
+	await tree.process_frame
+	var enter_on_toggle := InputEventKey.new()
+	enter_on_toggle.keycode = KEY_ENTER
+	enter_on_toggle.pressed = true
+	Input.parse_input_event(enter_on_toggle)
+	await tree.process_frame
+	check_eq(setup.player_side, 2, "side two chosen by Enter on the toggle")
+	check_eq(confirmed[0], 0, "Enter on a toggle does not confirm")
+	# Enter while the seed field is edited starts the battle (the real GUI
+	# path: an Enter key event into the focused field, focus taken after the
+	# screen is in the tree).
+	var seed_field: LineEdit = setup.find_child("SeedField", true, false)
+	seed_field.text = "21"
+	await tree.process_frame
+	seed_field.grab_focus()
+	await tree.process_frame
+	check(tree.root.gui_get_focus_owner() == seed_field, "the seed field has focus")
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	Input.parse_input_event(enter)
+	await tree.process_frame
+	check_eq(confirmed[0], 1, "seed field Enter confirms")
+	check_eq(setup.seed_value, 21, "seed from the field")
+	_free(setup)
+
+
+## Review finding 7: "Play as side two" must show side two as the selected
+## toggle (with the selection shown through the toggle, not focus), and
+## picking the other side through the GUI leaves exactly one pressed.
+func test_side_two_opens_with_side_two_selected() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.open_setup(2)
+	await tree.process_frame
+	var setup: Node = tree.current_scene
+	check(setup != null, "setup open")
+	if setup == null:
+		_free(menu)
+		return
+	var side_one: Button = setup.find_child("Side1Button", true, false)
+	var side_two: Button = setup.find_child("Side2Button", true, false)
+	check(side_two.button_pressed, "side two toggle is the pressed one")
+	check(not side_one.button_pressed, "side one not pressed")
+	# Click side one through the GUI: exactly one stays pressed.
+	side_one.button_pressed = true
+	side_one.pressed.emit()
+	check_eq(setup.player_side, 1, "side one chosen")
+	check(side_one.button_pressed and not side_two.button_pressed, "exactly one pressed")
+	_free(setup)
+	_free(menu)
+	tree.current_scene = null
+
+
 func test_menu_start_battle_carries_seed() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var menu := _menu()

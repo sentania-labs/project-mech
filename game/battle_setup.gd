@@ -17,6 +17,10 @@ var _side_buttons: Array[Button] = []
 var _seed_field: LineEdit
 var _start_button: Button
 var _squad_titles: Dictionary = {}  # side -> Label
+## One group for the two side toggles (review finding 7: each had its own
+## group, so choosing side one while side two was selected left both
+## pressed).
+var _side_group := ButtonGroup.new()
 ## The loader result for this screen, shared by the squad panels.
 var _data: Dictionary = {}
 
@@ -51,8 +55,14 @@ func _ready() -> void:
 	_build_options(box)
 	_build_squads(box)
 	_build_footer(box)
-	if not _side_buttons.is_empty():
-		_side_buttons[0].grab_focus()
+	# Focus starts on the selected side's toggle, so Enter on open confirms
+	# that choice (review finding 7 / UX M8).
+	var selected := 0
+	for i in _side_buttons.size():
+		if _side_buttons[i].button_pressed:
+			selected = i
+			break
+	_side_buttons[selected].grab_focus()
 
 
 func _build_header(box: VBoxContainer) -> void:
@@ -132,6 +142,9 @@ func _build_options(box: VBoxContainer) -> void:
 	_seed_field.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_field.max_length = 10
 	_seed_field.add_theme_font_size_override("font_size", 16)
+	# Enter while editing confirms (review finding 7: it used to end editing
+	# and leave the screen open).
+	_seed_field.text_submitted.connect(func(_t: String) -> void: _start())
 	seed_row.add_child(_seed_field)
 	var rnd := Button.new()
 	rnd.name = "RandomButton"
@@ -187,7 +200,7 @@ func _add_toggle(parent: Container, text: String, side: int) -> void:
 	b.name = "Side%dButton" % side
 	b.text = text
 	b.toggle_mode = true
-	b.button_group = ButtonGroup.new()
+	b.button_group = _side_group
 	b.custom_minimum_size = Vector2(110, 36)
 	UiTheme.style_button(b)
 	b.button_pressed = side == player_side
@@ -195,6 +208,19 @@ func _add_toggle(parent: Container, text: String, side: int) -> void:
 		if on:
 			player_side = side
 			_refresh_squad_titles())
+	# Enter on a focused toggle chooses that side; it must not fall through
+	# to the unhandled-key fallback, which confirms the setup (review
+	# finding 7: Enter on the side-two toggle started the battle).
+	b.gui_input.connect(func(event: InputEvent) -> void:
+		var k := event as InputEventKey
+		if k != null and k.pressed and not k.echo \
+				and (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER):
+			# The base class fires "action_press" on Enter (toggle_mode
+			# buttons only), which neither toggles nor presses: choose
+			# the side directly (same path as a click).
+			b.button_pressed = true
+			b.pressed.emit()
+			accept_event())
 	parent.add_child(b)
 	_side_buttons.append(b)
 
@@ -342,7 +368,8 @@ func _unhandled_input(event: InputEvent) -> void:
 		if is_inside_tree():
 			get_viewport().set_input_as_handled()
 	elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
-		# Enter confirms from the buttons; from the seed field it confirms
-		# too, falling back to a valid seed when the text is not one.
+		# The seed field confirms through text_submitted (it consumes Enter
+		# while editing); a toggle consumes it as a press. This branch is
+		# the fallback for when nothing focused takes the key.
 		_start()
 		get_viewport().set_input_as_handled()
