@@ -1,10 +1,11 @@
 class_name MainMenu
 extends Control
-## scenes/main_menu.tscn: the start screen. The three play
-## buttons replace this scene with scenes/battle.tscn, started with the
-## matching options.
+## scenes/main_menu.tscn: the start screen. The three play buttons replace
+## this scene with scenes/battle.tscn, started with the matching options;
+## LAN game opens scenes/lan_lobby.tscn.
 
 const BATTLE_SCENE := "res://scenes/battle.tscn"
+const LAN_LOBBY_SCENE := "res://scenes/lan_lobby.tscn"
 
 var _buttons: Array[Button] = []
 var _sound_panel: AcceptDialog
@@ -37,6 +38,7 @@ func _ready() -> void:
 	_add_button(box, "Play as side one", start_battle.bind(1, false))
 	_add_button(box, "Play as side two", start_battle.bind(2, false))
 	_add_button(box, "Watch automatic battle", start_battle.bind(1, true))
+	_add_button(box, "LAN game", func() -> void: get_tree().change_scene_to_file(LAN_LOBBY_SCENE))
 	_add_button(box, "Sound", _show_sound)
 	_add_button(box, "Quit", func() -> void: get_tree().quit())
 	_buttons[0].grab_focus()

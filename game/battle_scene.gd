@@ -27,10 +27,13 @@ const FOLLOW_MAX_ZOOM := 230.0
 @export var seed_value := 7
 ## Build and run on _ready. Tests turn this off and call start() themselves.
 @export var autostart := true
+## LAN game: the LanHost or LanClient (net/) that owns the connection. Set
+## before start(); it supplies the runner and command sink and sets the side.
+var lan: LanPeer = null
 
 var runner: BattleRunner
 var view: BattleUnitView
-var sink: BattleCommandSink
+var sink: CommandSink
 var command_screen: CommandScreen
 var effects: WeaponEffects
 var displays: Dictionary = {}  # unit id -> MechDisplay
@@ -65,7 +68,11 @@ func read_options(args: PackedStringArray) -> void:
 
 
 func start() -> void:
-	runner = BattleRunner.new()
+	if lan != null:
+		player_side = lan.side
+		seed_value = lan.seed_value
+		both_auto = false
+	runner = BattleRunner.new() if lan == null else lan.make_runner()
 	runner.name = "BattleRunner"
 	# Step the battle before anything reads it this frame.
 	runner.process_priority = -10
@@ -73,12 +80,14 @@ func start() -> void:
 	var auto: Array[int] = [1, 2]
 	if not both_auto:
 		auto = [3 - player_side]
+	if lan != null:
+		auto = []
 	if not runner.setup(seed_value, auto, TerrainGround.new()):
 		return
 
 	view = BattleUnitView.new(runner, player_side)
 	# In auto mode nobody commands: the sink accepts no side.
-	sink = BattleCommandSink.new(runner, 0 if both_auto else player_side)
+	sink = BattleCommandSink.new(runner, 0 if both_auto else player_side) if lan == null else lan.make_sink(runner)
 
 	wreck_root = Node3D.new()
 	wreck_root.name = "Wreckage"
@@ -114,6 +123,8 @@ func start() -> void:
 	var audio := BattleAudio.new()
 	add_child(audio)
 	audio.setup(runner, effects, displays, player_side)
+	if lan != null:
+		lan.attach(self)
 
 
 func _setup_camera() -> void:
@@ -183,12 +194,14 @@ func _update_status() -> void:
 	var t := runner.battle.time()
 	var mode := "AUTO BATTLE (both sides on auto orders)" if both_auto else \
 		"You command side %s" % ("one" if player_side == 1 else "two")
+	if lan != null:
+		mode = lan.mode_text()
 	_status.text = "%s   %02d:%02d   side one %d standing   side two %d standing" % [mode,
 		int(t) / 60, int(t) % 60, BattleRunner.Skirmish.alive(runner.battle, 1),
 		BattleRunner.Skirmish.alive(runner.battle, 2)]
 	if not both_auto:
 		_status.text += "\nSelect: click / drag / 1-4   Right-click: move or attack   X: halt   " + \
-			"Pan: WASD   Rotate: Q/E   Zoom: wheel   Esc: quit"
+			"Pan: WASD   Rotate: Q/E   Zoom: wheel   Esc: quit" + ("   P: pause" if lan != null else "")
 
 
 ## Camera for auto mode: frame the closest pair of enemies (where the fight
@@ -255,6 +268,12 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo:
 		return
 	if k.keycode == KEY_ESCAPE:
+		if lan != null:
+			lan.leave()
 		get_tree().quit()
 	elif k.keycode == KEY_ENTER and runner != null and runner.is_finished():
-		get_tree().reload_current_scene()
+		if lan != null:
+			lan.leave()
+			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+		else:
+			get_tree().reload_current_scene()

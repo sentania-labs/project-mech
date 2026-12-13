@@ -139,6 +139,15 @@ func _check_result() -> void:
 	finished.emit(result)
 
 
+## End the battle now: `winner` wins for `reason` (a LAN player who did not
+## come back). Does nothing once the battle has a result.
+func concede(winner: int, reason: String) -> void:
+	if is_finished() or battle == null:
+		return
+	result = {"winner": winner, "reason": reason, "time": battle.time(), "survivors": survivors()}
+	finished.emit(result)
+
+
 ## [{id, side, name, class}] for every unit still standing.
 func survivors() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []

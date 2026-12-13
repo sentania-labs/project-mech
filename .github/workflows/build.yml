@@ -33,7 +33,7 @@ jobs:
         run: |
           echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
           echo "release=$IS_RELEASE" >> "$GITHUB_OUTPUT"
-      - name: Check the tag matches the version in the export preset
+      - name: Check the tag matches the versions in the export preset and project.godot
         if: steps.vars.outputs.release == 'true'
         env:
           TAG: ${{ github.ref_name }}
@@ -44,6 +44,11 @@ jobs:
           have="$(sed -n 's/^application\/product_version="\(.*\)"$/\1/p' export_presets.cfg | head -n1)"
           if [ "$want" != "$have" ]; then
             echo "::error::Tag $TAG needs product_version $want in export_presets.cfg, found $have"
+            exit 1
+          fi
+          game="$(sed -n 's/^config\/version="\(.*\)"$/\1/p' project.godot | head -n1)"
+          if [ "$core" != "$game" ]; then
+            echo "::error::Tag $TAG needs config/version $core in project.godot, found $game"
             exit 1
           fi
       - name: Cache Godot download

@@ -9,7 +9,7 @@ func test_menu_has_expected_buttons() -> void:
 	var texts: Array = []
 	for b in menu.find_children("*", "Button", true, false):
 		texts.append(b.text)
-	check_eq(texts, ["Play as side one", "Play as side two", "Watch automatic battle", "Sound", "Quit"], "buttons")
+	check_eq(texts, ["Play as side one", "Play as side two", "Watch automatic battle", "LAN game", "Sound", "Quit"], "buttons")
 	menu.get_parent().remove_child(menu)
 	menu.free()
 
