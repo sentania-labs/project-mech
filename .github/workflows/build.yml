@@ -1,0 +1,156 @@
+name: build
+on:
+  push:
+    branches: [pilot, main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  export:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      GODOT_VERSION: 4.7.2
+      # SHA-512 from the SHA512-SUMS.txt published with the 4.7.2-stable release.
+      GODOT_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
+      # rcedit stamps the product name and version into the exe (run through wine).
+      RCEDIT_SHA256: 3e7801db1a5edbec91b49a24a094aad776cb4515488ea5a4ca2289c400eade2a
+      TEMPLATES_SHA512: ca4d71c4d7b81dfc15d1a98baa07534aa95b03fdda78a0075b06672e1648d2e5f40980c9adc28d23e1b92e732ee7bf3461997aa804af74ec2fcd7a93ccb84079
+    outputs:
+      signed: ${{ steps.signing.outputs.available }}
+      short: ${{ steps.vars.outputs.short }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Short commit hash
+        id: vars
+        run: echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Cache Godot download
+        id: godot-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/godot.zip
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
+      - name: Download Godot
+        if: steps.godot-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/dl
+          curl -fsSL -o ~/dl/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+      # Always verified, including after a cache hit.
+      - name: Verify and unpack Godot
+        run: |
+          echo "${GODOT_SHA512}  $HOME/dl/godot.zip" | sha512sum -c -
+          mkdir -p ~/godot
+          unzip -qo ~/dl/godot.zip -d ~/godot
+          mv -f "$HOME/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot/godot"
+          chmod +x ~/godot/godot
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+      - name: Cache export templates download
+        id: templates-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/dl/templates.tpz
+          key: godot-templates-${{ env.GODOT_VERSION }}-${{ env.TEMPLATES_SHA512 }}
+      - name: Download export templates
+        if: steps.templates-cache.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/dl
+          curl -fsSL -o ~/dl/templates.tpz "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+      - name: Verify and unpack export templates
+        run: |
+          echo "${TEMPLATES_SHA512}  $HOME/dl/templates.tpz" | sha512sum -c -
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          unzip -jo ~/dl/templates.tpz \
+            templates/version.txt \
+            templates/windows_release_x86_64.exe \
+            templates/windows_release_x86_64_console.exe \
+            -d "$dest"
+      - name: Install wine and rcedit for exe metadata
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq wine64
+          curl -fsSL -o ~/dl/rcedit-x64.exe "https://github.com/electron/rcedit/releases/download/v2.0.0/rcedit-x64.exe"
+          echo "${RCEDIT_SHA256}  $HOME/dl/rcedit-x64.exe" | sha256sum -c -
+          mkdir -p ~/.config/godot
+          wine_bin="$(command -v wine64 || command -v wine)"
+          printf '[gd_resource type="EditorSettings" format=3]\n\n[resource]\nexport/windows/rcedit = "%s/dl/rcedit-x64.exe"\nexport/windows/wine = "%s"\n' "$HOME" "$wine_bin" > ~/.config/godot/editor_settings-4.7.tres
+      - name: Import project
+        run: tools/import.sh
+      - name: Export Windows build
+        run: |
+          mkdir -p builds/windows
+          godot --headless --path . --export-release "Windows Desktop" builds/windows/project-mech.exe
+          test -s builds/windows/project-mech.exe
+          file builds/windows/project-mech.exe
+          # rcedit failures are only warnings in the export, so check the result:
+          # the product name is stored as UTF-16 in the version resource.
+          python3 - <<'PY'
+          data = open("builds/windows/project-mech.exe", "rb").read()
+          assert "project-mech".encode("utf-16-le") in data, "exe metadata was not stamped"
+          PY
+      # signing-secrets-present only knows the macOS secrets, so the Windows
+      # guard is this check of the six Azure values the windows-sign action
+      # takes. Values are tested, never printed.
+      - name: Check Windows signing secrets
+        id: signing
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+        run: |
+          missing=""
+          for name in AZURE_TENANT_ID AZURE_CLIENT_ID AZURE_CLIENT_SECRET \
+                      ARTIFACT_SIGNING_ENDPOINT ARTIFACT_SIGNING_ACCOUNT ARTIFACT_SIGNING_PROFILE; do
+            if [ -z "${!name:-}" ]; then missing="$missing $name"; fi
+          done
+          if [ -n "$missing" ]; then
+            echo "available=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Windows signing secrets have no value here (missing:$missing); the build will be uploaded UNSIGNED"
+          else
+            echo "available=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Upload UNSIGNED Windows build
+        if: steps.signing.outputs.available != 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-mech-windows-UNSIGNED-${{ steps.vars.outputs.short }}
+          path: builds/windows/project-mech.exe
+          if-no-files-found: error
+      - name: Upload Windows build for signing
+        if: steps.signing.outputs.available == 'true'
+        uses: actions/upload-artifact@v4
+        with:
+          name: project-mech-windows-unsigned-input-${{ steps.vars.outputs.short }}
+          path: builds/windows/project-mech.exe
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: export
+    if: needs.export.outputs.signed == 'true'
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project-mech-windows-unsigned-input-${{ needs.export.outputs.short }}
+          path: dist
+      - uses: sentania-labs/.github/.github/actions/windows-sign@899421db1380620b2d4e2d8ac8b6acf16fe15b99 # sentania-labs/.github main, 2026-11-26
+        with:
+          files: ${{ github.workspace }}\dist\project-mech.exe
+          endpoint: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          signing-account-name: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: project-mech-windows-signed-${{ needs.export.outputs.short }}
+          path: dist/project-mech.exe
+          if-no-files-found: error
