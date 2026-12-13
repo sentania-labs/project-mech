@@ -6,28 +6,36 @@ on:
 
 jobs:
   test:
+    # A pilot -> main pull request is already tested by the push to pilot.
+    if: github.event_name != 'pull_request' || github.head_ref != 'pilot' || github.event.pull_request.head.repo.full_name != github.repository
     runs-on: ubuntu-latest
     timeout-minutes: 10
     env:
       GODOT_VERSION: 4.7.2
+      # SHA-512 from the SHA512-SUMS.txt published with the 4.7.2-stable release.
+      GODOT_SHA512: 9aa00f7a605200940bce3027a567b782f49bd8e940dd06ae9e987bd65aee1b1467edd56ed84fcdcbdd44354bf613bdbb4e5d2913e925850368e150c59ed54c65
     steps:
       - uses: actions/checkout@v4
-      - name: Cache Godot binary
+      - name: Cache Godot download
         id: godot-cache
         uses: actions/cache@v4
         with:
-          path: ~/godot
-          key: godot-${{ env.GODOT_VERSION }}
+          path: ~/dl/godot.zip
+          key: godot-${{ env.GODOT_VERSION }}-${{ env.GODOT_SHA512 }}
       - name: Download Godot
         if: steps.godot-cache.outputs.cache-hit != 'true'
         run: |
+          mkdir -p ~/dl
+          curl -fsSL -o ~/dl/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+      # Always verified, including after a cache hit.
+      - name: Verify and unpack Godot
+        run: |
+          echo "${GODOT_SHA512}  $HOME/dl/godot.zip" | sha512sum -c -
           mkdir -p ~/godot
-          curl -fsSL -o /tmp/godot.zip "https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
-          unzip -q /tmp/godot.zip -d ~/godot
-          mv "$HOME/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot/godot"
+          unzip -qo ~/dl/godot.zip -d ~/godot
+          mv -f "$HOME/godot/Godot_v${GODOT_VERSION}-stable_linux.x86_64" "$HOME/godot/godot"
           chmod +x ~/godot/godot
-      - name: Put godot on PATH
-        run: echo "$HOME/godot" >> "$GITHUB_PATH"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
       - name: Import project
         run: tools/import.sh
       - name: Test
