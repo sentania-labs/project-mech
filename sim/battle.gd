@@ -367,9 +367,12 @@ func _min_reach(u: SimUnit) -> float:
 ## True if `side` has `target` spotted: a living unit of the side has seen it
 ## (line of sight within SENSOR_RANGE) at some point since it appeared.
 ## Sight is remembered: losing sight does not unspot, so the display keeps
-## showing the enemy. The cache is `spotted`.
+## showing the enemy. The cache is `spotted`. A unit from another battle that
+## shares a local id is never in `spotted`, so it never reads as spotted.
 func is_spotted(side: int, target: SimUnit) -> bool:
-	return _spotted_valid(side, target) and (spotted.get(side, []) as Array).has(target.id)
+	if not owns(target) or target.destroyed:
+		return false
+	return (spotted.get(side, []) as Array).has(target.id)
 
 ## True if a LIVING unit of `side` can see `target` right now: direct line of
 ## sight within SENSOR_RANGE. Indirect fire needs this, not the remembered

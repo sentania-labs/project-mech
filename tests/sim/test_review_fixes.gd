@@ -86,8 +86,18 @@ func test_foreign_units_are_ignored() -> void:
 	b.damage_location(foreign, "torso", 10.0)
 	check_eq(foreign.armour["torso"], 30.0, "foreign unit undamaged")
 	check_eq(local.armour["torso"], 30.0, "local unit undamaged")
-	# Spotting is new: the two local units spot each other. Nothing else may
-	# be recorded, and nothing may concern the foreign unit.
+	# Spotting is new: exactly the two local units spot each other. The
+	# foreign unit shares a local id, so an event on that id names the local
+	# unit; the foreign unit itself is only guarded by owns(), which is_spotted
+	# already enforces.
+	var spots: Array = b.events.filter(func(e): return e["type"] == "spotted")
+	check_eq(spots.size(), 2, "exactly two spotting events")
+	var spotted_pairs: Array = spots.map(func(e): return [e["side"], e["unit"]])
+	check(spotted_pairs.has([1, local.id]) and spotted_pairs.has([2, a.id]),
+		"the two local units spotted each other")
+	check(b.is_spotted(1, local) and b.is_spotted(2, a), "is_spotted sees the local spots")
+	check(not b.is_spotted(1, foreign) and not b.is_spotted(2, foreign),
+		"a foreign unit with a local id is not spotted")
 	var own_events: Array = b.events.filter(func(e): return e["type"] != "spotted")
 	check_eq(own_events.size(), 0, "no events recorded beyond spotting")
 	b.order_move(foreign, Vector2(5, 5))

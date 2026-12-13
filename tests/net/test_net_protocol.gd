@@ -234,7 +234,10 @@ func test_hello_checks_version_build_and_data() -> void:
 	check_eq(NetProtocol.hello_error(hello, v, h, c), "", "same game accepted")
 	check(NetProtocol.hello_error(hello, v + "x", h, c) != "", "other version refused")
 	check(NetProtocol.hello_error(hello, v, "0" + h.substr(1), c) != "", "other data refused")
-	check(NetProtocol.hello_error(hello, v, h, "0" + c.substr(1)) != "", "other build refused")
+	# Flip the first character to one it is not: the hash could start with
+	# "0", and then a "0" prefix would not change it.
+	var flipped := ("1" if c[0] != "1" else "0") + c.substr(1)
+	check(NetProtocol.hello_error(hello, v, h, flipped) != "", "other build refused")
 	var bad := hello.duplicate()
 	bad.nonce = "../../etc"
 	check(NetProtocol.hello_error(bad, v, h, c) != "", "bad nonce refused")
