@@ -27,6 +27,17 @@ jobs:
       - name: Short commit hash
         id: vars
         run: echo "short=$(git rev-parse --short=8 HEAD)" >> "$GITHUB_OUTPUT"
+      - name: Check the tag matches the version in the export preset
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TAG: ${{ github.ref_name }}
+        run: |
+          want="${TAG#v}.0"
+          have="$(sed -n 's/^application\/product_version="\(.*\)"$/\1/p' export_presets.cfg | head -n1)"
+          if [ "$want" != "$have" ]; then
+            echo "::error::Tag $TAG needs product_version $want in export_presets.cfg, found $have"
+            exit 1
+          fi
       - name: Cache Godot download
         id: godot-cache
         uses: actions/cache@v4
@@ -127,6 +138,9 @@ jobs:
         with:
           name: project-mech-windows-UNSIGNED-${{ steps.vars.outputs.short }}
           path: builds/windows/project-mech.exe
+          # Test builds are short-lived: 3 days for a manual run (any
+          # branch, for testing something specific), 7 for pilot and main.
+          retention-days: ${{ github.event_name == 'workflow_dispatch' && 3 || 7 }}
           if-no-files-found: error
       - name: Upload Windows build for signing
         if: steps.signing.outputs.available == 'true'
@@ -160,4 +174,27 @@ jobs:
         with:
           name: project-mech-windows-signed-${{ needs.export.outputs.short }}
           path: dist/project-mech.exe
+          # The release job attaches this to the GitHub Release, which is
+          # where a release build is kept.
+          retention-days: 1
           if-no-files-found: error
+
+  release:
+    needs: [export, sign]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: project-mech-windows-signed-${{ needs.export.outputs.short }}
+          path: dist
+      - name: Name the release file
+        env:
+          TAG: ${{ github.ref_name }}
+        run: mv dist/project-mech.exe "dist/project-mech-${TAG}-windows-x64.exe"
+      - uses: sentania-labs/.github/.github/actions/tag-to-release@v1
+        with:
+          files: dist/*.exe
