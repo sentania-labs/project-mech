@@ -1,0 +1,13 @@
+{
+  "id": "arch_missile",
+  "display_name": "Arch Missile Rack",
+  "kind": "missile",
+  "damage": 4,
+  "heat_per_shot": 2,
+  "reload_time": 4,
+  "min_range": 95,
+  "optimal_range": 410,
+  "max_range": 680,
+  "projectile_speed": 160,
+  "shots_per_salvo": 4
+}

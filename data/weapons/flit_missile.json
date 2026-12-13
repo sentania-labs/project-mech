@@ -1,0 +1,13 @@
+{
+  "id": "flit_missile",
+  "display_name": "Flit Missile Rack",
+  "kind": "missile",
+  "damage": 3,
+  "heat_per_shot": 2,
+  "reload_time": 1.8,
+  "min_range": 35,
+  "optimal_range": 180,
+  "max_range": 360,
+  "projectile_speed": 135,
+  "shots_per_salvo": 3
+}

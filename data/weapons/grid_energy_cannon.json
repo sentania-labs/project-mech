@@ -1,0 +1,13 @@
+{
+  "id": "grid_energy_cannon",
+  "display_name": "Grid Energy Cannon",
+  "kind": "energy",
+  "damage": 76,
+  "heat_per_shot": 44,
+  "reload_time": 4,
+  "min_range": 45,
+  "optimal_range": 450,
+  "max_range": 760,
+  "projectile_speed": 0,
+  "shots_per_salvo": 1
+}

@@ -1,0 +1,13 @@
+{
+  "id": "farline_cannon",
+  "display_name": "Farline Cannon",
+  "kind": "ballistic",
+  "damage": 32,
+  "heat_per_shot": 11,
+  "reload_time": 2.5,
+  "min_range": 70,
+  "optimal_range": 530,
+  "max_range": 820,
+  "projectile_speed": 890,
+  "shots_per_salvo": 1
+}

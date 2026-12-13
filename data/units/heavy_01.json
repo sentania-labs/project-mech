@@ -1,0 +1,46 @@
+{
+  "id": "heavy_01",
+  "display_name": "Gravel Wall",
+  "class": "heavy",
+  "mass": 72,
+  "top_speed": 10.5,
+  "turn_rate": 1.0,
+  "heat_capacity": 72,
+  "cooling_per_second": 7.5,
+  "locations": {
+    "head": {
+      "armour": 19,
+      "structure": 12
+    },
+    "torso": {
+      "armour": 88,
+      "structure": 54
+    },
+    "arm_left": {
+      "armour": 33,
+      "structure": 22
+    },
+    "arm_right": {
+      "armour": 33,
+      "structure": 22
+    },
+    "leg_left": {
+      "armour": 48,
+      "structure": 29
+    },
+    "leg_right": {
+      "armour": 48,
+      "structure": 29
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "grain_rotary",
+      "location": "arm_right"
+    },
+    {
+      "weapon_id": "arch_missile",
+      "location": "torso"
+    }
+  ]
+}

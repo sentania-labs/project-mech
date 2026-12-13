@@ -1,0 +1,680 @@
+{
+  "source": {
+    "height": 14,
+    "yaw": 153,
+    "ground_center": [
+      0.03857148,
+      -0.02413554
+    ],
+    "center_on_pelvis": true
+  },
+  "seam_rings": 1,
+  "cut_order": [
+    "arm_left_upper",
+    "arm_left_lower",
+    "arm_right_upper",
+    "arm_right_lower",
+    "torso",
+    "leg_left_upper",
+    "leg_left_lower",
+    "leg_left_foot",
+    "leg_right_upper",
+    "leg_right_lower",
+    "leg_right_foot"
+  ],
+  "parts": [
+    {
+      "name": "pelvis",
+      "parent": null,
+      "pivot": [
+        -1.43,
+        6.9,
+        0.53
+      ],
+      "location": "torso"
+    },
+    {
+      "name": "torso",
+      "parent": "pelvis",
+      "pivot": [
+        -1.44,
+        8.0,
+        0.54
+      ],
+      "location": "torso",
+      "normal": [
+        0,
+        1,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          0,
+          1,
+          0
+        ],
+        "radius": 0.77,
+        "half_width": 0.532
+      },
+      "joint_covers": [
+        {
+          "center": [
+            -0.43,
+            11.88,
+            1.16
+          ],
+          "axis": [
+            0,
+            1,
+            0
+          ],
+          "radius": 0.29,
+          "half_width": 0.57
+        }
+      ]
+    },
+    {
+      "name": "arm_left_upper",
+      "parent": "torso",
+      "pivot": [
+        -5.14,
+        9.69,
+        1.3
+      ],
+      "location": "arm_left",
+      "normal": [
+        -1,
+        0,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.448,
+        "half_width": 0.546
+      },
+      "cut_parent": "pelvis",
+      "split_point": [
+        -5.03,
+        0,
+        0
+      ],
+      "guards": [
+        {
+          "point": [
+            0,
+            9.54,
+            0
+          ],
+          "normal": [
+            0,
+            -1,
+            0
+          ]
+        },
+        {
+          "point": [
+            0,
+            4.6,
+            0
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "point": [
+            -5.34,
+            7.55,
+            0
+          ],
+          "normal": [
+            -1,
+            0.38,
+            0
+          ]
+        }
+      ]
+    },
+    {
+      "name": "arm_left_lower",
+      "parent": "arm_left_upper",
+      "pivot": [
+        -6.12,
+        8.41,
+        1.08
+      ],
+      "location": "arm_left",
+      "normal": [
+        0,
+        -1,
+        -0.42
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.5,
+        "half_width": 0.51
+      },
+      "split_point": [
+        -6.12,
+        8.41,
+        1.08
+      ],
+      "seam_reach": 0.7548
+    },
+    {
+      "name": "leg_left_upper",
+      "parent": "pelvis",
+      "pivot": [
+        -3.19,
+        7.02,
+        0.8
+      ],
+      "location": "leg_left",
+      "normal": [
+        -1,
+        -0.39,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.83,
+        "half_width": 0.73
+      },
+      "split_point": [
+        -2.2967999999999997,
+        7.02,
+        0.8
+      ],
+      "socket": {
+        "radius": 0.76,
+        "half_width": 0.65,
+        "offset": [
+          0.15,
+          0.02,
+          0
+        ]
+      },
+      "seam_reach": 1.2284,
+      "joint_covers": [
+        {
+          "center": [
+            -4.0,
+            6.3,
+            0.7
+          ],
+          "axis": [
+            -0.65,
+            -0.76,
+            -0.12
+          ],
+          "radius": 0.58,
+          "half_width": 0.6
+        }
+      ],
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              -5.08,
+              -1.79
+            ],
+            [
+              6.52,
+              7.72
+            ],
+            [
+              -0.45,
+              2.08
+            ]
+          ],
+          "min_edge": 0.49,
+          "max_aspect": 0.14
+        }
+      ]
+    },
+    {
+      "name": "leg_left_lower",
+      "parent": "leg_left_upper",
+      "pivot": [
+        -5.18,
+        4.93,
+        0.5
+      ],
+      "location": "leg_left",
+      "normal": [
+        0,
+        -1,
+        0.23
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.68,
+        "half_width": 0.65
+      },
+      "split_point": [
+        -5.18,
+        4.93,
+        0.5
+      ],
+      "socket": {
+        "radius": 0.64,
+        "half_width": 0.61
+      },
+      "seam_reach": 1.0064,
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              -6.94,
+              -4.1
+            ],
+            [
+              3.85,
+              5.18
+            ],
+            [
+              -0.87,
+              2.1
+            ]
+          ],
+          "min_edge": 0.46,
+          "max_aspect": 0.13
+        }
+      ]
+    },
+    {
+      "name": "leg_left_foot",
+      "parent": "leg_left_lower",
+      "pivot": [
+        -5.62,
+        1.39,
+        2.12
+      ],
+      "location": "leg_left",
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.6,
+        "half_width": 0.68
+      },
+      "split_point": [
+        -5.62,
+        1.59,
+        2.12
+      ],
+      "socket": {
+        "radius": 0.57,
+        "half_width": 0.59,
+        "offset": [
+          0,
+          0.09,
+          0
+        ]
+      },
+      "seam_reach": 1.0064,
+      "trim_boxes": [
+        [
+          [
+            -6.75,
+            -5.82
+          ],
+          [
+            0.95,
+            1.75
+          ],
+          [
+            2.72,
+            3.63
+          ]
+        ]
+      ]
+    },
+    {
+      "name": "arm_right_upper",
+      "parent": "torso",
+      "pivot": [
+        2.55,
+        10.32,
+        1.4
+      ],
+      "location": "arm_right",
+      "normal": [
+        1,
+        0,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.448,
+        "half_width": 0.546
+      },
+      "cut_parent": "pelvis",
+      "split_point": [
+        1.7,
+        0,
+        0
+      ],
+      "guards": [
+        {
+          "point": [
+            0,
+            10.0,
+            0
+          ],
+          "normal": [
+            0,
+            -1,
+            0
+          ]
+        },
+        {
+          "point": [
+            0,
+            6.12,
+            0
+          ],
+          "normal": [
+            0,
+            1,
+            0
+          ]
+        },
+        {
+          "point": [
+            0,
+            6.58,
+            1.9
+          ],
+          "normal": [
+            0,
+            1,
+            -0.4
+          ]
+        },
+        {
+          "point": [
+            2.15,
+            0,
+            0
+          ],
+          "normal": [
+            0.8,
+            0,
+            1
+          ]
+        }
+      ],
+      "joint_covers": [
+        {
+          "center": [
+            2.76,
+            9.56,
+            1.24
+          ],
+          "axis": [
+            0.22,
+            -0.97,
+            -0.18
+          ],
+          "radius": 0.41,
+          "half_width": 0.78
+        }
+      ]
+    },
+    {
+      "name": "arm_right_lower",
+      "parent": "arm_right_upper",
+      "pivot": [
+        2.94,
+        8.69,
+        1.08
+      ],
+      "location": "arm_right",
+      "normal": [
+        0.3,
+        -1,
+        -0.03
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.65,
+        "half_width": 0.61
+      },
+      "split_point": [
+        2.94,
+        8.66,
+        1.08
+      ],
+      "mesh_yaw": 31,
+      "socket": {
+        "radius": 0.63,
+        "half_width": 0.57,
+        "offset": [
+          0,
+          0.13,
+          0
+        ]
+      },
+      "seam_reach": 0.962,
+      "joint_covers": [
+        {
+          "center": [
+            5.63,
+            7.26,
+            -0.94
+          ],
+          "axis": [
+            0.81,
+            -0.1,
+            -0.58
+          ],
+          "radius": 0.52,
+          "half_width": 2.9
+        }
+      ],
+      "seam_trim": [
+        {
+          "bounds": [
+            [
+              0.75,
+              4.28
+            ],
+            [
+              8.3,
+              9.12
+            ],
+            [
+              -0.72,
+              2.82
+            ]
+          ],
+          "min_edge": 0.43,
+          "max_aspect": 0.13
+        }
+      ]
+    },
+    {
+      "name": "leg_right_upper",
+      "parent": "pelvis",
+      "pivot": [
+        0.24,
+        7.0,
+        0.08
+      ],
+      "location": "leg_right",
+      "normal": [
+        1,
+        -0.39,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.658,
+        "half_width": 0.602
+      },
+      "split_point": [
+        0.17279999999999998,
+        7.0,
+        0.08
+      ]
+    },
+    {
+      "name": "leg_right_lower",
+      "parent": "leg_right_upper",
+      "pivot": [
+        2.28,
+        5.0,
+        -1.54
+      ],
+      "location": "leg_right",
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.5740000000000001,
+        "half_width": 0.5740000000000001
+      },
+      "split_point": [
+        2.28,
+        5.0,
+        -1.54
+      ]
+    },
+    {
+      "name": "leg_right_foot",
+      "parent": "leg_right_lower",
+      "pivot": [
+        3.68,
+        1.29,
+        -1.14
+      ],
+      "location": "leg_right",
+      "normal": [
+        0,
+        -1,
+        0
+      ],
+      "bearing": {
+        "axis": [
+          1,
+          0,
+          0
+        ],
+        "radius": 0.57,
+        "half_width": 0.68
+      },
+      "split_point": [
+        3.68,
+        1.58,
+        -1.14
+      ],
+      "socket": {
+        "radius": 0.56,
+        "half_width": 0.61
+      },
+      "seam_reach": 1.0064
+    }
+  ],
+  "neutral_stance": {
+    "depth": 0.56,
+    "half_spread": 1.13,
+    "foot_rotation": {
+      "left": [
+        0,
+        -25,
+        0
+      ],
+      "right": [
+        0,
+        16,
+        0
+      ]
+    }
+  },
+  "preserve_panels": true,
+  "pod_endplates": [
+    {
+      "center": [
+        -5.94,
+        12.69,
+        1.81
+      ],
+      "size": [
+        1.56,
+        1.03
+      ],
+      "slopes": [
+        0.77,
+        0.05
+      ],
+      "depth": 0.25,
+      "bevel": 0.12
+    }
+  ],
+  "clean_seams": true,
+  "armor_panels": [
+    {
+      "center": [
+        2.51,
+        12.56,
+        0.85
+      ],
+      "size": [
+        1.36,
+        1.5
+      ],
+      "slopes": [
+        -0.27,
+        0.03
+      ],
+      "up": true,
+      "depth": 0.56,
+      "bevel": 0.13
+    }
+  ]
+}
