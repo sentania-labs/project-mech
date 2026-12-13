@@ -25,6 +25,12 @@ var auto_sides: Array[int] = [2]
 ## False stops stepping from frame time (tests step by hand).
 var running := true
 var result: Dictionary = {}
+## Battle clock controls. `paused` freezes battle time (UI keeps running);
+## `speed_scale` scales the frame time fed into the accumulator (0.5, 1.0,
+## 2.0). Both go through `_process`'s own clock, never Engine.time_scale.
+## (Not named `speed`: that name collides with reserved Node property state.)
+var paused := false
+var speed_scale := 1.0
 
 var _accum := 0.0
 var _prev_xz: Dictionary = {}       # unit id -> Vector2
@@ -52,9 +58,12 @@ func setup(seed_value: int, sides_on_auto: Array[int], ground_provider: Object =
 
 
 func _process(delta: float) -> void:
-	if not running or battle == null or is_finished():
+	# NB: this guard is deliberately a single early-return line. Split into
+	# separate ifs it returned early while its own debug print of `running`
+	# read false, dropping every step; the one-line form is what is verified.
+	if not running or paused or battle == null or is_finished():
 		return
-	_accum += delta
+	_accum += delta * speed_scale
 	var n := 0
 	while _accum >= Battle.DT and n < MAX_STEPS_PER_FRAME and not is_finished():
 		_accum -= Battle.DT

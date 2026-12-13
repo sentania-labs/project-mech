@@ -14,6 +14,7 @@ extends Node3D
 ## - X key or HALT [X] button: halt selected squad members
 
 signal selection_changed(selected_ids: Array)
+signal unit_focus_requested(unit_id)
 
 const DRAG_THRESHOLD_PX := 6.0
 const ORDER_MARKER_DURATION := 1.15
@@ -24,6 +25,8 @@ var camera_rig: CameraRig = null
 var hud_root: Control = null
 var selection_overlay: SelectionBoxOverlay = null
 var command_bar: CommandBar = null
+var pause_overlay: PauseOverlay = null
+var help_panel: HelpPanel = null
 
 var unit_view: UnitView = null
 var command_sink: CommandSink = null
@@ -113,8 +116,23 @@ func _build_nodes() -> void:
 		command_bar = CommandBar.new()
 		command_bar.name = "CommandBar"
 		command_bar.unit_card_selected.connect(_on_unit_card_selected)
+		command_bar.unit_card_focused.connect(_on_unit_card_focused)
 		command_bar.stop_requested.connect(issue_stop_order)
 		hud_root.add_child(command_bar)
+		# A focused card also centres the camera here, so double-click focus
+		# works even when the host does not react to the signal.
+		unit_focus_requested.connect(focus_unit)
+
+		var overlay_script: GDScript = load("res://ui/pause_overlay.gd")
+		pause_overlay = overlay_script.new()
+		pause_overlay.name = "PauseOverlay"
+		hud_root.add_child(pause_overlay)
+
+		var help_script: GDScript = load("res://ui/help_panel.gd")
+		help_panel = help_script.new()
+		help_panel.name = "HelpPanel"
+		help_panel.apply_scale(CommandBar.scale_for_viewport(_get_viewport_size()))
+		hud_root.add_child(help_panel)
 
 
 func setup(view: UnitView, sink: CommandSink, terrain_ground: Object = null) -> void:
@@ -415,6 +433,23 @@ func _on_unit_card_selected(uid, additive: bool = false) -> void:
 		select_units([uid])
 
 
+## Double-click on a squad card: select it and ask the host to centre the
+## camera on the unit.
+func _on_unit_card_focused(uid) -> void:
+	if unit_view == null or unit_view.is_destroyed(uid):
+		return
+	select_units([uid])
+	unit_focus_requested.emit(uid)
+
+
+## Centre the camera on a unit (also usable from the host directly).
+func focus_unit(unit_id) -> void:
+	if unit_view == null or not unit_view.has_unit(unit_id):
+		return
+	var pos: Vector3 = unit_view.get_unit_position(unit_id)
+	camera_rig.set_focus(Vector2(pos.x, pos.z))
+
+
 func _prune_invalid_selection() -> bool:
 	if unit_view == null:
 		return false
@@ -441,6 +476,8 @@ func refresh_ui() -> void:
 	if command_bar != null:
 		command_bar.apply_viewport_scale(_get_viewport_size())
 		command_bar.refresh(unit_view, _selected_ids)
+	if help_panel != null:
+		help_panel.apply_scale(CommandBar.scale_for_viewport(_get_viewport_size()))
 
 
 func _rebuild_selection_rings() -> void:

@@ -16,7 +16,7 @@ writes them, except orders given through the command sink.
 | `falling_part.gd` | `FallingPart`: a knocked-off part falling to the ground and staying as wreckage |
 | `wreck_settle.gd` | `WreckSettle`: lays wreckage onto the terrain from its mesh vertices (fits the ground plane, tips a loose part onto its flat side, caps how deep it sinks) |
 | `weapon_effects.gd` | `WeaponEffects`: beams and tracers, projectiles, hit flashes, miss puffs |
-| `result_panel.gd`, `minimap.gd` | end panel; overhead map in the command bar |
+| `result_panel.gd`, `minimap.gd` | end panel; overhead map in the command bar (left-click moves the camera, right-click orders the selected units) |
 | `lan_lobby.gd` | `LanLobby` (`scenes/lan_lobby.tscn`): host or join a two-player LAN game, then into the battle with the connection (see `net/README.md`) |
 
 ## Running
@@ -64,3 +64,8 @@ The same options work as environment variables (`BATTLE_SIDE`, `BATTLE_AUTO=1`,
   the closest pair, blending from "behind side one's unit" when they are
   far apart to "side on, both in view" as they close (no cut), and the
   command bar shows the units but takes no orders.
+- Clock and help: `Space` pauses (the battle's own clock stops through
+  `BattleRunner.paused`; the UI keeps running and a `PAUSED` label shows),
+  `Shift+1/2/3` set battle speed 0.5x / 1x / 2x (plain `1`-`3` stay squad
+  selection; the command bar shows `SPEED x…` or `PAUSED`), and `F1`
+  toggles an on-screen key reference.

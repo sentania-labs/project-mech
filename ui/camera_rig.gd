@@ -9,9 +9,12 @@ extends Node3D
 @export var pitch_drag_sensitivity := 0.18
 @export var zoom_step := 6.0
 
-@export var min_zoom := 20.0
+@export var min_zoom := 16.0
 @export var max_zoom := 135.0
 @export var zoom_distance := 62.0
+## A single mouse-wheel tick or +/- press multiplies the distance by this,
+## so the zoom eases in proportionally at any distance.
+@export var zoom_factor := 0.9
 
 @export var min_pitch_deg := 32.0
 @export var max_pitch_deg := 75.0
@@ -120,16 +123,24 @@ func handle_input(event: InputEvent) -> bool:
 			else:
 				_held_keys.erase(code)
 			return true
+		# `+` and `-` zoom (main row; numpad minus on many layouts is plain
+		# MINUS already).
+		if code in [KEY_EQUAL, KEY_PLUS] or code in [KEY_MINUS]:
+			if kev.pressed and not kev.echo:
+				# + zooms in (closer), - zooms out; both ease by the factor.
+				var f := zoom_factor if code in [KEY_EQUAL, KEY_PLUS] else 1.0 / zoom_factor
+				zoom_around_cursor(f)
+			return true
 	elif event is InputEventMouseButton:
 		var mbev: InputEventMouseButton = event
 		if mbev.button_index == MOUSE_BUTTON_MIDDLE:
 			_middle_dragging = mbev.pressed
 			return true
 		if mbev.pressed and mbev.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom_by(-zoom_step)
+			zoom_around_cursor(zoom_factor)
 			return true
 		if mbev.pressed and mbev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom_by(zoom_step)
+			zoom_around_cursor(1.0 / zoom_factor)
 			return true
 	elif event is InputEventMouseMotion:
 		var mmev: InputEventMouseMotion = event
@@ -249,6 +260,44 @@ func set_pitch_deg(deg: float) -> void:
 
 func zoom_by(delta_zoom: float) -> void:
 	set_zoom_distance(zoom_distance + delta_zoom)
+
+
+## Zoom by a distance multiplier and move the focus so the world point under
+## `screen_pos` stays under the cursor. `screen_pos` INF (or outside the
+## viewport) zooms about the view centre.
+func zoom_around_cursor(factor: float, screen_pos: Vector2 = Vector2.INF) -> void:
+	var next := clampf(zoom_distance * factor, min_zoom, max_zoom)
+	if is_finite(screen_pos.x) and is_finite(screen_pos.y):
+		var anchor := _anchor_point(screen_pos)
+		if anchor != Vector2.INF:
+			# Geometry: the camera sits at focus + R(yaw) * (0, sin p, cos p) d
+			# and looks at the focus, so with the focus fixed the ground point
+			# under a screen position moves away from the anchor by (d'/d - 1)
+			# of the anchor-to-focus offset. Moving the focus by (d'/d - 1)
+			# times that offset cancels it, keeping the anchor under the cursor.
+			var offset := Vector2(position.x - anchor.x, position.z - anchor.y)
+			var k := next / zoom_distance - 1.0
+			position.x += offset.x * k
+			position.z += offset.y * k
+	set_zoom_distance(next)
+	_sync_transform()
+
+
+## World XZ the camera ray through `screen_pos` meets the ground plane.
+func _anchor_point(screen_pos: Vector2) -> Vector2:
+	var vp := get_viewport()
+	var vp_size := vp.get_visible_rect().size if vp != null else Vector2.ZERO
+	if screen_pos.x < 0.0 or screen_pos.y < 0.0 or vp_size.x <= 0.0 or vp_size.y <= 0.0 \
+			or screen_pos.x > vp_size.x or screen_pos.y > vp_size.y:
+		return Vector2.INF
+	_ensure_camera()
+	camera.current = true
+	var dir := camera.project_ray_normal(screen_pos)
+	if dir.y >= -1e-4:
+		return Vector2.INF
+	var origin := camera.project_ray_origin(screen_pos)
+	var t := float(camera.global_position.y) / -dir.y
+	return Vector2(origin.x + dir.x * t, origin.z + dir.z * t)
 
 
 func set_zoom_distance(dist: float) -> void:

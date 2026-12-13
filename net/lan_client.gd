@@ -355,8 +355,13 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo or runner == null or link.state != "connected":
 		return
 	if k.keycode == KEY_P:
-		send({"t": "resume" if _session.get("state") == "paused" else "pause"}, 1)
+		toggle_pause()
 		get_viewport().set_input_as_handled()
+
+
+## P (and the battle scene's Space): ask the host to pause or resume.
+func toggle_pause() -> void:
+	send({"t": "resume" if _session.get("state") == "paused" else "pause"}, 1)
 
 
 func leave() -> void:

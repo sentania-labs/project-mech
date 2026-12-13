@@ -9,9 +9,10 @@ extends Node3D
 ##   --seed=N   / BATTLE_SEED=N   battle seed
 
 const FOLLOW_MIN_ZOOM := 50.0
-## Opening view of the player's squad.
+## Opening view of the player's squad: closer than the old 125 m spawn, so a
+## mech fills a good share of the screen height.
 const SPAWN_FOCUS_BACK := 25.0
-const SPAWN_ZOOM := 125.0
+const SPAWN_ZOOM := 80.0
 const SPAWN_PITCH := 42.0
 ## The follow camera blends from "both of the fighting pair, seen side on"
 ## (closer than FOLLOW_NEAR) to "behind side one's unit, its target ahead"
@@ -20,7 +21,9 @@ const FOLLOW_NEAR := 250.0
 const FOLLOW_FAR := 400.0
 ## How fast the follow camera eases toward its aim (per second).
 const FOLLOW_EASE := 1.3
-const FOLLOW_MAX_ZOOM := 230.0
+const FOLLOW_MAX_ZOOM := 460.0
+## Battle speeds for keys 1 / 2 / 3.
+const SPEED_STEPS: Array[float] = [0.5, 1.0, 2.0]
 
 @export var player_side := 1
 @export var both_auto := false
@@ -42,6 +45,7 @@ var result_panel: ResultPanel
 var _status: Label
 var _minimap: Minimap
 var _follow_ready := false
+var _help_visible := false
 
 
 func _ready() -> void:
@@ -105,6 +109,8 @@ func start() -> void:
 	add_child(command_screen)
 	# In auto mode the screen gets no sink: it shows state but confirms no orders.
 	command_screen.setup(view, null if both_auto else sink, runner.ground)
+	# Double-click on a unit card: centre the camera on that unit.
+	command_screen.unit_focus_requested.connect(_on_unit_focus_requested)
 
 	for u in runner.battle.units:
 		var d := MechDisplay.new()
@@ -125,6 +131,17 @@ func start() -> void:
 	audio.setup(runner, effects, displays, player_side)
 	if lan != null:
 		lan.attach(self)
+	command_screen.command_bar.set_speed_text(speed_text())
+
+
+func speed_text() -> String:
+	if lan != null:
+		# Speed is the host's and the joiner's alike: the battle clock is the
+		# session's, and changing it for one player would desync the views.
+		return "SPEED: LAN"
+	if runner.paused:
+		return "PAUSED"
+	return "SPEED x%.2f" % runner.speed_scale
 
 
 func _setup_camera() -> void:
@@ -160,6 +177,9 @@ func _build_hud() -> void:
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	command_screen.hud_root.add_child(_status)
 
+	var help_lines := command_screen.help_panel.HELP_LINES
+	command_screen.help_panel.position = Vector2(14.0, 10.0 + help_lines.size() * 22.0 + 72.0)
+
 	var bar := command_screen.command_bar
 	if bar.map_label != null:
 		bar.map_label.visible = false
@@ -168,6 +188,7 @@ func _build_hud() -> void:
 	_minimap.runner = runner
 	_minimap.player_side = player_side
 	_minimap.camera_rig = command_screen.camera_rig
+	_minimap.on_order_target = _on_minimap_order
 	bar.map_panel.add_child(_minimap)
 
 	result_panel = ResultPanel.new()
@@ -182,8 +203,11 @@ func _process(delta: float) -> void:
 	for u in runner.battle.units:
 		var d: MechDisplay = displays[u.id]
 		d.engaged = MechDisplay.is_engaging(runner.battle, u)
-		d.update_from(u, runner.display_position(u), runner.display_heading(u), delta)
-	if both_auto:
+		# Unit poses and effects follow the battle clock: they hold still
+		# while paused and run at `runner.speed_scale`.
+		var clock_delta := 0.0 if runner.paused else delta * runner.speed_scale
+		d.update_from(u, runner.display_position(u), runner.display_heading(u), clock_delta)
+	if both_auto and not runner.paused:
 		_follow_action(delta)
 	_update_status()
 
@@ -201,7 +225,84 @@ func _update_status() -> void:
 		BattleRunner.Skirmish.alive(runner.battle, 2)]
 	if not both_auto:
 		_status.text += "\nSelect: click / drag / 1-4   Right-click: move or attack   X: halt   " + \
-			"Pan: WASD   Rotate: Q/E   Zoom: wheel   Esc: quit" + ("   P: pause" if lan != null else "")
+			"Pan: WASD   Rotate: Q/E   Zoom: wheel   Space: pause   Shift+1/2/3: speed   " + \
+			"F1: all controls   Esc: quit" + ("   P: pause" if lan != null else "")
+	_update_help_position()
+
+
+## Keep the F1 help panel just below the status label.
+func _update_help_position() -> void:
+	if command_screen == null or command_screen.help_panel == null or _status == null:
+		return
+	var status_h := _status.size.y
+	if status_h < 10.0:
+		status_h = 56.0
+	var top := _status.position.y + status_h + 12.0
+	if _help_visible:
+		top += command_screen.help_panel.size.y + 12.0
+	command_screen.help_panel.position = Vector2(_status.position.x, top)
+
+
+## The player's clock and help controls, on the same input path the UI tests
+## use: CommandScreen.handle_input returns false for keys it does not claim
+## (Space, F1), and Shift+1/2/3 for the speeds because plain 1-3 select squad
+## slots there. Returns true when the key was consumed.
+func handle_key(code: Key, shift := false) -> bool:
+	if runner == null or runner.battle == null:
+		return false
+	match code:
+		KEY_SPACE:
+			# In a LAN game the pause belongs to the session (both players see
+			# it) and P is the way in; Space does exactly what P does. The
+			# joiner never runs the battle, so `runner.paused` stays untouched.
+			if lan != null:
+				lan.toggle_pause()
+				return true
+			set_paused(not runner.paused)
+			return true
+		KEY_1, KEY_2, KEY_3:
+			if shift and not both_auto:
+				if lan != null:
+					# Refused with a reason in the speed label.
+					command_screen.command_bar.set_speed_text(speed_text())
+					return true
+				set_speed(SPEED_STEPS[int(code) - int(KEY_1)])
+				return true
+			return false
+		KEY_F1:
+			command_screen.help_panel.visible = not command_screen.help_panel.visible
+			_help_visible = command_screen.help_panel.visible
+			return true
+	return false
+
+
+## Right-click on the minimap: move the selected units to that point.
+func _on_minimap_order(world: Vector2) -> void:
+	var selected := command_screen.get_selected_ids()
+	if selected.is_empty() or sink == null:
+		return
+	sink.move(selected, Vector3(world.x, float(runner.ground.height_at(world.x, world.y)), world.y))
+	command_screen.command_bar.set_last_order_text("ORDER: MOVE (%.0f, %.0f)" % [world.x, world.y])
+
+
+## Double-click on a unit card: centre the camera on the unit.
+func _on_unit_focus_requested(unit_id) -> void:
+	command_screen.focus_unit(unit_id)
+
+
+func set_paused(paused: bool) -> void:
+	if runner == null:
+		return
+	runner.paused = paused
+	command_screen.pause_overlay.set_paused(paused and not runner.is_finished())
+	command_screen.command_bar.set_speed_text(speed_text())
+
+
+func set_speed(value: float) -> void:
+	if runner == null or value <= 0.0:
+		return
+	runner.speed_scale = value
+	command_screen.command_bar.set_speed_text(speed_text())
 
 
 ## Camera for auto mode: frame the closest pair of enemies (where the fight
@@ -277,3 +378,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
 		else:
 			get_tree().reload_current_scene()
+		return
+	var code := k.keycode if k.keycode != KEY_NONE else k.physical_keycode
+	if handle_key(code, k.shift_pressed):
+		get_viewport().set_input_as_handled()
