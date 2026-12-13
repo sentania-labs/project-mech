@@ -8,6 +8,7 @@ const F = preload("res://tests/sim/sim_fixtures.gd")
 static func weapons() -> Dictionary:
 	var w: Dictionary = F.weapons()
 	w["lance"] = F._weapon(2, 2, 2.0, 0, 300, 400, 600, 1)  # the heavy's gun
+	w["mid_gun"] = F._weapon(2, 2, 2.0, 0, 120, 300, 600, 1)  # a medium's gun
 	return w
 
 
@@ -78,3 +79,23 @@ func test_scout_commits_and_fires() -> void:
 				fired += 1
 	check(flips <= 1, "the scout commits to one order (got %d flips)" % flips)
 	check(fired >= 4, "the scout fires while committed (got %d salvos)" % fired)
+
+
+## Finding: a 400 m-reach heavy and a 300 m-reach medium 600 m apart both
+## stayed in STOP for 60 s. The heavy's guns reach 550 m with the give-up
+## margin; a target inside that reach is a fight, and the heavy edges in
+## toward a range it can fire from.
+func test_heavy_edges_toward_a_distant_foe() -> void:
+	var b := battle()
+	var heavy := b.add_unit(def_of("heavy", "lance"), 1, Vector2.ZERO, 0.0)
+	var medium := b.add_unit(def_of("medium", "mid_gun"), 2, Vector2(0, 600), PI)
+	RoleOrders.apply(b)
+	check(heavy.order == SimUnit.Order.MOVE or heavy.order == SimUnit.Order.ATTACK,
+			"a heavy with a foe inside its give-up reach does not stand in STOP (got order %d)" % heavy.order)
+	var d0 := heavy.position.distance_to(medium.position)
+	for i in 60:
+		b.run(1.0)
+		RoleOrders.apply(b)
+		b.take_events()
+	check(heavy.position.distance_to(medium.position) < d0 - 50.0,
+			"the heavy closed on the medium (from %.0f to %.0f m)" % [d0, heavy.position.distance_to(medium.position)])

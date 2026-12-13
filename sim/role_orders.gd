@@ -51,6 +51,9 @@ const COVER_DISTANCE := 60.0
 ## How far beyond its engage range a heavy edges in when the target is out
 ## of reach of every weapon and it cannot hit from where it stands (m).
 const GIVE_UP_MARGIN := 150.0
+## How far a heavy will walk toward an enemy it cannot yet hit: the same
+## reach the assault advances on (a foe beyond this is left alone).
+const HEAVY_ADVANCE_REACH := 600.0
 ## The assault holds this close to the objective point once there (m).
 const ASSAULT_HOLD_RADIUS := 25.0
 ## The assault only shoots at enemies within this distance (m); beyond it
@@ -479,7 +482,7 @@ static func _pick_heavy_target(b: Battle, u: SimUnit, squad_targets: Dictionary)
 		if _class_of(e) == "light" and u.position.distance_to(e.position) > LIGHT_STAND_DOWN:
 			continue  # scouts too far to bother with
 		var d2 := u.position.distance_squared_to(e.position)
-		if d2 > (reach + GIVE_UP_MARGIN) * (reach + GIVE_UP_MARGIN):
+		if d2 > HEAVY_ADVANCE_REACH * HEAVY_ADVANCE_REACH:
 			continue  # not a fight from here
 		if d2 < best_d:
 			best_d = d2
