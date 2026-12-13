@@ -326,6 +326,40 @@ func test_concede_result_carries_stats() -> void:
 	runner.free()
 
 
+## Review finding 6: Back / Escape from the setup must restore the menu as
+## the current scene with keyboard focus, and opening another screen (LAN
+## lobby) must not leave the menu attached under it.
+func test_escape_from_setup_restores_menu() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu: Control = (load(MENU_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(menu)
+	menu.open_setup(2)
+	await tree.process_frame
+	var setup: Node = tree.current_scene
+	check(setup != null, "setup open")
+	if setup == null:
+		_free(menu)
+		return
+	setup.call("_go_back")
+	await tree.process_frame
+	check(not is_instance_valid(setup), "the setup was freed")
+	check(tree.current_scene == menu, "the menu is the current scene again")
+	check(tree.root.gui_get_focus_owner() != null, "keyboard focus is back on the menu")
+	# And from there the LAN button works: the menu leaves the tree.
+	var lan_btn: Button = null
+	for b in menu.find_children("*", "Button", true, false):
+		if b.text == "LAN game":
+			lan_btn = b
+	check(lan_btn != null, "LAN game button present")
+	if lan_btn != null:
+		lan_btn.pressed.emit()
+		await tree.process_frame
+		check(not is_instance_valid(menu) or menu.get_parent() == null,
+			"the menu left the tree when the lobby opened")
+	_free(menu)
+	tree.current_scene = null
+
+
 class LanLeaveWatcher extends LanPeer:
 	signal left
 	func leave() -> void:

@@ -89,7 +89,13 @@ func _on_setup_confirmed(setup: Control, auto: bool) -> void:
 
 
 func _on_setup_cancelled(setup: Control) -> void:
+	# Review finding 6: going back must restore this menu as the current
+	# scene (and keyboard focus), not just free the setup and leave
+	# current_scene null with a stale menu under the next screen.
 	setup.queue_free()
+	if get_parent() == get_tree().root:
+		get_tree().current_scene = self
+	_buttons[0].grab_focus()
 
 
 ## Swap this scene for a fresh battle with the given options. The battle
