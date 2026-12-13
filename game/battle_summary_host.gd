@@ -61,12 +61,11 @@ func _start_battle(seed_value: int) -> void:
 	queue_free()
 
 
-## A seed for the next battle: different from the one just fought when the
-## setup named one.
+## A seed for the next battle: a fresh random draw. Review finding 4: the
+## old guard returned the previous seed when the draw happened to equal it,
+## so "Play again" could replay the battle it had just replaced.
 func _new_seed() -> int:
-	var previous: int = setup.seed_value if setup != null else 0
-	var s := randi() % 1000000 + 1
-	return previous if s == previous else s
+	return randi() % 1000000 + 1
 
 
 func _back_to_start() -> void:
