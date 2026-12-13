@@ -1,6 +1,6 @@
 extends RefCounted
 ## The eight real units, side one (the _01 mechs) against side two (the _02
-## mechs), 600 m apart on flat ground, fought to a result with AutoOrders.
+## mechs), 600 m apart on flat ground, fought to a result with RoleOrders.
 ## Used by tools/fight.sh and tests/battle/.
 
 const DataLoader = preload("res://data/loader.gd")
@@ -34,11 +34,11 @@ static func make(seed_value: int) -> Battle:
 ## Returns {winner: 1, 2 or 0 for a draw, time, reason, steps}.
 static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: float = MAX_SECONDS) -> Dictionary:
 	var limit := int(max_seconds * Battle.STEPS_PER_SECOND)
-	AutoOrders.apply(b)
+	RoleOrders.apply(b)
 	while true:
 		b.step()
 		if b.step_count % Battle.STEPS_PER_SECOND == 0:
-			AutoOrders.apply(b)
+			RoleOrders.apply(b)
 		var events := b.take_events()
 		if on_events.is_valid():
 			on_events.call(events)
