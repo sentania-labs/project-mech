@@ -1,0 +1,13 @@
+{
+  "id": "span_autocannon",
+  "display_name": "Span Autocannon",
+  "kind": "ballistic",
+  "damage": 14,
+  "heat_per_shot": 5,
+  "reload_time": 2,
+  "min_range": 0,
+  "optimal_range": 250,
+  "max_range": 480,
+  "projectile_speed": 690,
+  "shots_per_salvo": 1
+}

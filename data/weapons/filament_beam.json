@@ -1,0 +1,13 @@
+{
+  "id": "filament_beam",
+  "display_name": "Filament Beam",
+  "kind": "energy",
+  "damage": 21,
+  "heat_per_shot": 11,
+  "reload_time": 3,
+  "min_range": 0,
+  "optimal_range": 310,
+  "max_range": 580,
+  "projectile_speed": 0,
+  "shots_per_salvo": 1
+}

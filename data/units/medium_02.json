@@ -1,0 +1,46 @@
+{
+  "id": "medium_02",
+  "display_name": "Cloud Gantry",
+  "class": "medium",
+  "mass": 52,
+  "top_speed": 14,
+  "turn_rate": 1.5,
+  "heat_capacity": 57,
+  "cooling_per_second": 7,
+  "locations": {
+    "head": {
+      "armour": 14,
+      "structure": 8
+    },
+    "torso": {
+      "armour": 57,
+      "structure": 35
+    },
+    "arm_left": {
+      "armour": 19,
+      "structure": 13
+    },
+    "arm_right": {
+      "armour": 20,
+      "structure": 14
+    },
+    "leg_left": {
+      "armour": 30,
+      "structure": 18
+    },
+    "leg_right": {
+      "armour": 30,
+      "structure": 18
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "filament_beam",
+      "location": "arm_right"
+    },
+    {
+      "weapon_id": "arch_missile",
+      "location": "torso"
+    }
+  ]
+}

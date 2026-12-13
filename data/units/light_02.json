@@ -1,0 +1,42 @@
+{
+  "id": "light_02",
+  "display_name": "Crosswind Jack",
+  "class": "light",
+  "mass": 31,
+  "top_speed": 20,
+  "turn_rate": 2.15,
+  "heat_capacity": 32,
+  "cooling_per_second": 5,
+  "locations": {
+    "head": {
+      "armour": 8,
+      "structure": 5
+    },
+    "torso": {
+      "armour": 30,
+      "structure": 19
+    },
+    "arm_left": {
+      "armour": 11,
+      "structure": 8
+    },
+    "arm_right": {
+      "armour": 11,
+      "structure": 8
+    },
+    "leg_left": {
+      "armour": 17,
+      "structure": 11
+    },
+    "leg_right": {
+      "armour": 17,
+      "structure": 11
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "flit_missile",
+      "location": "arm_left"
+    }
+  ]
+}

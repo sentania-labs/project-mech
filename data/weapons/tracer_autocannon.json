@@ -1,0 +1,13 @@
+{
+  "id": "tracer_autocannon",
+  "display_name": "Tracer Autocannon",
+  "kind": "ballistic",
+  "damage": 8,
+  "heat_per_shot": 3,
+  "reload_time": 1.6,
+  "min_range": 0,
+  "optimal_range": 160,
+  "max_range": 340,
+  "projectile_speed": 560,
+  "shots_per_salvo": 1
+}

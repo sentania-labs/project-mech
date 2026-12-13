@@ -1,0 +1,42 @@
+{
+  "id": "light_01",
+  "display_name": "Silt Kite",
+  "class": "light",
+  "mass": 24,
+  "top_speed": 22,
+  "turn_rate": 2.35,
+  "heat_capacity": 30,
+  "cooling_per_second": 5,
+  "locations": {
+    "head": {
+      "armour": 8,
+      "structure": 5
+    },
+    "torso": {
+      "armour": 28,
+      "structure": 18
+    },
+    "arm_left": {
+      "armour": 10,
+      "structure": 7
+    },
+    "arm_right": {
+      "armour": 10,
+      "structure": 7
+    },
+    "leg_left": {
+      "armour": 16,
+      "structure": 10
+    },
+    "leg_right": {
+      "armour": 16,
+      "structure": 10
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "tracer_autocannon",
+      "location": "arm_right"
+    }
+  ]
+}

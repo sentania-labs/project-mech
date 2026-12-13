@@ -1,0 +1,13 @@
+{
+  "id": "grain_rotary",
+  "display_name": "Grain Rotary Cannon",
+  "kind": "ballistic",
+  "damage": 4,
+  "heat_per_shot": 2,
+  "reload_time": 2,
+  "min_range": 0,
+  "optimal_range": 290,
+  "max_range": 540,
+  "projectile_speed": 650,
+  "shots_per_salvo": 6
+}

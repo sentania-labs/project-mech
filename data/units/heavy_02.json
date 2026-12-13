@@ -1,0 +1,46 @@
+{
+  "id": "heavy_02",
+  "display_name": "Fault Strider",
+  "class": "heavy",
+  "mass": 65,
+  "top_speed": 12,
+  "turn_rate": 1.15,
+  "heat_capacity": 67,
+  "cooling_per_second": 8,
+  "locations": {
+    "head": {
+      "armour": 18,
+      "structure": 12
+    },
+    "torso": {
+      "armour": 82,
+      "structure": 51
+    },
+    "arm_left": {
+      "armour": 32,
+      "structure": 21
+    },
+    "arm_right": {
+      "armour": 32,
+      "structure": 21
+    },
+    "leg_left": {
+      "armour": 46,
+      "structure": 28
+    },
+    "leg_right": {
+      "armour": 46,
+      "structure": 28
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "farline_cannon",
+      "location": "arm_right"
+    },
+    {
+      "weapon_id": "bank_rocket",
+      "location": "arm_left"
+    }
+  ]
+}

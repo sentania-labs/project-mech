@@ -1,0 +1,46 @@
+{
+  "id": "assault_02",
+  "display_name": "Vault Meridian",
+  "class": "assault",
+  "mass": 95,
+  "top_speed": 7,
+  "turn_rate": 0.72,
+  "heat_capacity": 119,
+  "cooling_per_second": 12,
+  "locations": {
+    "head": {
+      "armour": 28,
+      "structure": 18
+    },
+    "torso": {
+      "armour": 139,
+      "structure": 87
+    },
+    "arm_left": {
+      "armour": 49,
+      "structure": 31
+    },
+    "arm_right": {
+      "armour": 49,
+      "structure": 31
+    },
+    "leg_left": {
+      "armour": 71,
+      "structure": 44
+    },
+    "leg_right": {
+      "armour": 71,
+      "structure": 44
+    }
+  },
+  "weapon_mounts": [
+    {
+      "weapon_id": "grid_energy_cannon",
+      "location": "torso"
+    },
+    {
+      "weapon_id": "bank_rocket",
+      "location": "arm_left"
+    }
+  ]
+}
