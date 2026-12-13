@@ -52,3 +52,29 @@ func test_scout_with_bare_armour_withdraws() -> void:
 	RoleOrders.apply(b)
 	check(scout.order != SimUnit.Order.ATTACK or scout.order_target == -1,
 			"a scout with no armour left does not stand and trade (got order %d)" % scout.order)
+
+## Finding: the scout alternated ATTACK and MOVE every second from 22 to
+## 33 s in stock seed 6 with a working missile and zero salvos: it kept
+## turning toward a new goal and never fired. A scout with a ready gun in
+## weapon range of its target holds the attack order and fires.
+func test_scout_commits_and_fires() -> void:
+	var b := battle()
+	var w: Dictionary = b.weapon_catalog if "weapon_catalog" in b else {}
+	# The fixture scout gun reaches 200 m; put the foe at 150 m with the
+	# scout facing away so it must turn before firing.
+	var scout := b.add_unit(def_of("light", "scout_gun"), 1, Vector2.ZERO, 0.0)
+	var foe := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 150), PI)
+	var flips := 0
+	var last := scout.order
+	var fired := 0
+	for i in 20:
+		b.run(1.0)
+		RoleOrders.apply(b)
+		if scout.order != last:
+			flips += 1
+			last = scout.order
+		for e in b.take_events():
+			if e.type == "weapon_fired" and e.unit == scout.id:
+				fired += 1
+	check(flips <= 1, "the scout commits to one order (got %d flips)" % flips)
+	check(fired >= 4, "the scout fires while committed (got %d salvos)" % fired)
