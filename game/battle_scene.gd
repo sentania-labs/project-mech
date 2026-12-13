@@ -167,6 +167,7 @@ func _process(delta: float) -> void:
 		return
 	for u in runner.battle.units:
 		var d: MechDisplay = displays[u.id]
+		d.engaged = MechDisplay.is_engaging(runner.battle, u)
 		d.update_from(u, runner.display_position(u), runner.display_heading(u), delta)
 	if both_auto:
 		_follow_action(delta)
