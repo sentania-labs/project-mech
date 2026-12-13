@@ -17,6 +17,7 @@ writes them, except orders given through the command sink.
 | `wreck_settle.gd` | `WreckSettle`: lays wreckage onto the terrain from its mesh vertices (fits the ground plane, tips a loose part onto its flat side, caps how deep it sinks) |
 | `weapon_effects.gd` | `WeaponEffects`: beams and tracers, projectiles, hit flashes, miss puffs |
 | `result_panel.gd`, `minimap.gd` | end panel; overhead map in the command bar |
+| `lan_lobby.gd` | `LanLobby` (`scenes/lan_lobby.tscn`): host or join a two-player LAN game, then into the battle with the connection (see `net/README.md`) |
 
 ## Running
 
@@ -25,6 +26,10 @@ writes them, except orders given through the command sink.
     tools/play.sh --auto          # both sides on auto, camera follows the fight
     tools/capture_battle.sh 120 out.mp4 [seed]   # record an auto battle, no display needed
                                                  # (refuses to replace a file unless OVERWRITE=1)
+
+LAN game: start screen, "LAN game". The battle scene takes a `lan` (a
+`LanHost` or `LanClient` from `net/`) before `start()`; it then supplies the
+runner, the command sink and the side.
 
 The same options work as environment variables (`BATTLE_SIDE`, `BATTLE_AUTO=1`,
 `BATTLE_SEED`).

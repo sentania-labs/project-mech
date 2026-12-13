@@ -1,0 +1,91 @@
+class_name ReplicaRunner
+extends BattleRunner
+## The joiner's battle: the same eight units built from the same data, but it
+## never steps. Its state comes from the host's state packets and its events
+## from the host's event packets, so every display reading a BattleRunner
+## (unit view, models, weapon effects, minimap) works unchanged. Positions are
+## eased from where they were drawn to the latest state over one state period.
+
+var state_period := 1.0 / NetProtocol.STATE_RATE
+var has_state := false
+## Packets dropped because a check failed.
+var rejected := 0
+var _since := 0.0
+
+
+func setup(seed_value: int, _sides_on_auto: Array[int], ground_provider: Object = null) -> bool:
+	var none: Array[int] = []
+	if not super.setup(seed_value, none, ground_provider):
+		return false
+	running = false
+	return true
+
+
+func _process(delta: float) -> void:
+	_since += delta
+
+
+## Never steps: the host runs the only battle.
+func step_once() -> void:
+	pass
+
+
+func alpha() -> float:
+	return clampf(_since / state_period, 0.0, 1.0)
+
+
+## Take a state packet. Returns false (and counts it) if it fails a check.
+func apply_state(msg: Dictionary) -> bool:
+	if battle == null:
+		return false
+	# Ease on from where the units are drawn now.
+	var drawn_xz := {}
+	var drawn_heading := {}
+	for u in battle.units:
+		drawn_xz[u.id] = display_xz(u)
+		drawn_heading[u.id] = display_heading(u)
+	var err := NetProtocol.apply_state(msg, battle)
+	if err != "":
+		rejected += 1
+		push_warning("LAN: state packet dropped: " + err)
+		return false
+	if has_state:
+		_prev_xz = drawn_xz
+		_prev_heading = drawn_heading
+	else:
+		_snapshot()
+	has_state = true
+	_since = 0.0
+	return true
+
+
+## Take an events packet: shots fired this step join the shots in flight so
+## the effects can tell hits from misses, then the events go to the display.
+func apply_events(msg: Dictionary) -> bool:
+	if battle == null:
+		return false
+	var d := NetProtocol.decode_events(msg, battle)
+	if d.is_empty():
+		rejected += 1
+		push_warning("LAN: events packet dropped")
+		return false
+	battle.step_count = d.step
+	battle.elapsed = d.time
+	for s in d.shots:
+		battle.shots.append(s)
+	if not (d.events as Array).is_empty():
+		stepped.emit(d.events)
+	return true
+
+
+func apply_result(msg: Dictionary) -> bool:
+	var r := NetProtocol.decode_result(msg)
+	if r.is_empty() or battle == null:
+		rejected += 1
+		return false
+	if is_finished():
+		return true
+	r["survivors"] = survivors()
+	result = r
+	finished.emit(result)
+	return true
