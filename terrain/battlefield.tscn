@@ -1,0 +1,28 @@
+[gd_scene load_steps=7 format=3]
+
+[ext_resource type="Script" path="res://terrain/battlefield.gd" id="1"]
+[ext_resource type="Resource" path="res://terrain/battlefield_heightmap.res" id="2"]
+[ext_resource type="Shader" path="res://terrain/ground.gdshader" id="3"]
+[ext_resource type="Shader" path="res://terrain/water.gdshader" id="4"]
+
+[sub_resource type="ShaderMaterial" id="GroundMaterial"]
+resource_local_to_scene = true
+shader = ExtResource("3")
+
+[sub_resource type="ShaderMaterial" id="WaterMaterial"]
+shader = ExtResource("4")
+
+[node name="Battlefield" type="Node3D"]
+script = ExtResource("1")
+heightmap = ExtResource("2")
+
+[node name="Land" type="MeshInstance3D" parent="."]
+material_override = SubResource("GroundMaterial")
+
+[node name="Water" type="MeshInstance3D" parent="."]
+cast_shadow = 0
+material_override = SubResource("WaterMaterial")
+
+[node name="GroundBody" type="StaticBody3D" parent="."]
+
+[node name="CollisionShape3D" type="CollisionShape3D" parent="GroundBody"]
