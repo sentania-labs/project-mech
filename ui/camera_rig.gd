@@ -1,6 +1,6 @@
 class_name CameraRig
 extends Node3D
-## Overhead tactical camera rig supporting WASD and edge-scroll pan,
+## Overhead tactical camera rig supporting WASD / arrow and edge-scroll pan,
 ## Q/E and middle-drag rotation, and mouse-wheel zoom within limits.
 
 @export var pan_speed := 36.0
@@ -23,11 +23,20 @@ extends Node3D
 @export var edge_scroll_enabled := true
 @export var edge_margin := 22.0
 
+## When true, a parent controller (CommandScreen) routes unhandled input so
+## wheel/key events are never double-dispatched.
+@export var managed_input := false
+
 var camera: Camera3D = null
+
+## Screen-space UI region (e.g. bottom CommandBar) where edge scrolling must not trigger.
+var excluded_screen_rect := Rect2()
+var edge_scroll_paused := false
 
 var _held_keys: Dictionary = {}
 var _middle_dragging := false
 var _mouse_moved := false
+var _mouse_in_window := true
 var _last_mouse_pos := Vector2(-1.0, -1.0)
 
 
@@ -57,8 +66,44 @@ func _ensure_camera() -> void:
 		add_child(camera)
 
 
+func _notification(what: int) -> void:
+	if what == NOTIFICATION_WM_MOUSE_EXIT or what == NOTIFICATION_WM_WINDOW_FOCUS_OUT:
+		_mouse_in_window = false
+		release_all_inputs()
+	elif what == NOTIFICATION_WM_MOUSE_ENTER:
+		_mouse_in_window = true
+
+
+## Track cursor position before GUI controls consume mouse motion, so moving onto
+## the command bar updates _last_mouse_pos and cancels any active edge pan.
+func _input(event: InputEvent) -> void:
+	if event is InputEventMouseMotion:
+		var mm: InputEventMouseMotion = event
+		track_mouse_position(mm.position)
+	elif event is InputEventMouseButton:
+		var mb: InputEventMouseButton = event
+		if mb.button_index == MOUSE_BUTTON_MIDDLE and not mb.pressed:
+			_middle_dragging = false
+	elif event is InputEventKey:
+		var kev: InputEventKey = event
+		if not kev.pressed:
+			var code := kev.keycode if kev.keycode != KEY_NONE else kev.physical_keycode
+			_held_keys.erase(code)
+
+
 func _unhandled_input(event: InputEvent) -> void:
-	handle_input(event)
+	if managed_input:
+		return
+	if handle_input(event):
+		var vp := get_viewport()
+		if vp != null:
+			vp.set_input_as_handled()
+
+
+func track_mouse_position(pos: Vector2) -> void:
+	_mouse_moved = true
+	_mouse_in_window = true
+	_last_mouse_pos = pos
 
 
 func handle_input(event: InputEvent) -> bool:
@@ -84,11 +129,11 @@ func handle_input(event: InputEvent) -> bool:
 			return true
 	elif event is InputEventMouseMotion:
 		var mmev: InputEventMouseMotion = event
-		_mouse_moved = true
-		_last_mouse_pos = mmev.position
+		track_mouse_position(mmev.position)
 		if _middle_dragging:
 			rotate_yaw(-mmev.relative.x * middle_drag_sensitivity)
-			set_pitch_deg(pitch_deg + mmev.relative.y * pitch_drag_sensitivity)
+			if mmev.shift_pressed:
+				set_pitch_deg(pitch_deg + mmev.relative.y * pitch_drag_sensitivity)
 			return true
 	return false
 
@@ -106,13 +151,19 @@ func step(delta: float, viewport_size: Vector2 = Vector2.ZERO) -> void:
 		return
 
 	var pan_dir := _sample_key_pan()
-	if edge_scroll_enabled and _mouse_moved and viewport_size.x > 0.0 and viewport_size.y > 0.0:
+	if (
+		edge_scroll_enabled
+		and not edge_scroll_paused
+		and _mouse_moved
+		and _mouse_in_window
+		and viewport_size.x > 0.0
+		and viewport_size.y > 0.0
+	):
 		pan_dir += sample_edge_scroll(_last_mouse_pos, viewport_size)
 	if pan_dir.length_squared() > 1.0:
 		pan_dir = pan_dir.normalized()
 
 	if pan_dir.length_squared() > 0.0:
-		# Scale pan speed mildly with zoom so panning feels natural close-in and zoomed-out.
 		var zoom_scale := clampf(zoom_distance / 60.0, 0.55, 1.8)
 		pan_local(pan_dir * pan_speed * zoom_scale * delta)
 
@@ -150,6 +201,9 @@ func sample_edge_scroll(mouse_pos: Vector2, viewport_size: Vector2) -> Vector2:
 		return dir
 	if mouse_pos.x > viewport_size.x or mouse_pos.y > viewport_size.y:
 		return dir
+	if excluded_screen_rect.size.x > 0.0 and excluded_screen_rect.size.y > 0.0:
+		if excluded_screen_rect.has_point(mouse_pos):
+			return dir
 	if mouse_pos.x <= edge_margin:
 		dir.x -= 1.0
 	elif mouse_pos.x >= viewport_size.x - edge_margin:

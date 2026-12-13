@@ -9,7 +9,12 @@ var command_screen: CommandScreen = null
 
 var _markers_by_id: Dictionary = {}
 var _labels_by_id: Dictionary = {}
+var _tag_texts_by_id: Dictionary = {}
 var _labels_container: Control = null
+var _banner: PanelContainer = null
+var _banner_line1: Label = null
+var _banner_line2: Label = null
+var _last_ui_scale := 0.0
 
 
 func _enter_tree() -> void:
@@ -21,6 +26,11 @@ func _ready() -> void:
 	_build_environment_and_ground()
 
 	fake_view = FakeUnitView.create_demo_roster()
+	if OS.get_environment("DEMO_OVERHEAT").strip_edges() == "1":
+		# Optional capture preset exercising an overheated squad member (Deep Kiln at 108% heat,
+		# heat-locking its loaded weapons while its third mount continues reloading).
+		fake_view.set_heat_fraction(4, 1.08, true)
+
 	fake_sink = FakeCommandSink.new(fake_view, true)
 
 	command_screen = CommandScreen.new()
@@ -28,10 +38,10 @@ func _ready() -> void:
 	add_child(command_screen)
 	command_screen.setup(fake_view, fake_sink)
 
-	# Frame the squad and enemies cleanly above the bottom command bar.
-	command_screen.camera_rig.set_focus(Vector2(0.0, 9.0))
-	command_screen.camera_rig.set_zoom_distance(76.0)
-	command_screen.camera_rig.set_pitch_deg(47.0)
+	# Frame the squad and enemies cleanly between the top banner and bottom command bar.
+	command_screen.camera_rig.set_focus(Vector2(0.0, 8.5))
+	command_screen.camera_rig.set_zoom_distance(84.0)
+	command_screen.camera_rig.set_pitch_deg(48.0)
 
 	_build_placeholder_markers()
 	_build_demo_scaffolding_hud()
@@ -39,6 +49,13 @@ func _ready() -> void:
 	# Pre-select two squad members (including the damaged heavy mech) so selection
 	# rings and active card borders are immediately visible in captures.
 	command_screen.select_units([1, 3])
+
+	if OS.get_environment("DEMO_OVERHEAT").strip_edges() == "1":
+		# Show distinct move (gold diamond + pin) and attack (red X-crosshair) feedback in the overheat capture.
+		command_screen._spawn_order_marker("move", Vector3(-6.0, 0.0, 4.0))
+		command_screen._spawn_order_marker("attack", fake_view.get_unit_position(6))
+		command_screen.command_bar.set_last_order_text("ORDER: ATTACK Cloud Gantry")
+
 	_sync_markers_and_labels()
 
 
@@ -117,40 +134,62 @@ func _build_placeholder_markers() -> void:
 	command_screen.hud_root.add_child(_labels_container)
 	command_screen.hud_root.move_child(_labels_container, 0)
 
-	var squad_ids := fake_view.get_squad_ids()
 	for uid in fake_view.get_all_unit_ids():
 		var friendly := fake_view.is_friendly(uid)
 		var height := fake_view.get_unit_height(uid)
 		var marker := _create_unit_placeholder_node(uid, friendly, height)
 		markers_holder.add_child(marker)
 		_markers_by_id[uid] = marker
+		# Register exact 3D visual node so clicking bare ground beside a marker never false-hits it.
+		command_screen.register_unit_visual(uid, marker)
 
 		var tag := PanelContainer.new()
 		tag.mouse_filter = Control.MOUSE_FILTER_IGNORE
 		var tag_style := StyleBoxFlat.new()
-		tag_style.bg_color = Color(0.08, 0.11, 0.14, 0.86)
-		tag_style.border_color = Color(0.34, 0.78, 0.66, 0.85) if friendly else Color(0.86, 0.34, 0.30, 0.85)
+		tag_style.bg_color = Color(0.08, 0.11, 0.14, 0.88)
+		tag_style.border_color = Color(0.34, 0.84, 0.76, 0.88) if friendly else Color(0.90, 0.36, 0.30, 0.88)
 		tag_style.set_border_width_all(1)
 		tag_style.set_corner_radius_all(2)
-		tag_style.content_margin_left = 5.0
-		tag_style.content_margin_right = 5.0
+		tag_style.content_margin_left = 6.0
+		tag_style.content_margin_right = 6.0
 		tag_style.content_margin_top = 2.0
 		tag_style.content_margin_bottom = 2.0
 		tag.add_theme_stylebox_override("panel", tag_style)
 
 		var lbl := Label.new()
-		var uname := fake_view.get_unit_name(uid)
 		if friendly:
-			var slot_idx := squad_ids.find(uid) + 1
-			lbl.text = "[%d] %s (demo marker)" % [slot_idx, uname]
-			lbl.add_theme_color_override("font_color", Color(0.84, 0.95, 0.90))
+			lbl.add_theme_color_override("font_color", Color(0.86, 0.96, 0.93))
 		else:
-			lbl.text = "Hostile: %s (demo marker)" % uname
-			lbl.add_theme_color_override("font_color", Color(0.96, 0.76, 0.74))
-		lbl.add_theme_font_size_override("font_size", 10)
+			lbl.add_theme_color_override("font_color", Color(0.98, 0.78, 0.76))
 		tag.add_child(lbl)
 		_labels_container.add_child(tag)
 		_labels_by_id[uid] = tag
+		_tag_texts_by_id[uid] = lbl
+
+
+func _format_unit_tag_text(uid) -> String:
+	var uname := fake_view.get_unit_name(uid)
+	var friendly := fake_view.is_friendly(uid)
+	if not friendly:
+		return "Hostile: %s (demo marker)" % uname
+
+	var squad_ids := fake_view.get_squad_ids()
+	var slot_idx := squad_ids.find(uid) + 1
+	var alerts: Array[String] = []
+	if fake_view.is_overheated(uid):
+		alerts.append("OVERHEAT")
+	if _unit_has_serious_damage(uid):
+		alerts.append("DAMAGED")
+	var suffix := (" [" + ", ".join(alerts) + "]") if not alerts.is_empty() else ""
+	return "[%d] %s%s (demo marker)" % [slot_idx, uname, suffix]
+
+
+func _unit_has_serious_damage(uid) -> bool:
+	for loc in UnitView.LOCATIONS:
+		var cond := fake_view.get_location_condition(uid, loc)
+		if cond == UnitView.LocationCondition.DESTROYED or cond == UnitView.LocationCondition.STRUCTURE_DAMAGED:
+			return true
+	return false
 
 
 func _create_unit_placeholder_node(uid, friendly: bool, height: float) -> Node3D:
@@ -172,8 +211,8 @@ func _create_unit_placeholder_node(uid, friendly: bool, height: float) -> Node3D
 	# Plinth disc on y = 0.
 	var plinth := MeshInstance3D.new()
 	var cyl := CylinderMesh.new()
-	cyl.top_radius = 2.1
-	cyl.bottom_radius = 2.3
+	cyl.top_radius = 2.0
+	cyl.bottom_radius = 2.2
 	cyl.height = 0.35
 	plinth.mesh = cyl
 	plinth.position = Vector3(0.0, 0.175, 0.0)
@@ -194,9 +233,9 @@ func _create_unit_placeholder_node(uid, friendly: bool, height: float) -> Node3D
 	# Forward heading fin (-Z is forward per project contract).
 	var nose := MeshInstance3D.new()
 	var nose_box := BoxMesh.new()
-	nose_box.size = Vector3(body_w * 0.32, 0.45, 1.7)
+	nose_box.size = Vector3(body_w * 0.32, 0.45, 1.5)
 	nose.mesh = nose_box
-	nose.position = Vector3(0.0, 0.65, -body_w * 0.45 - 0.65)
+	nose.position = Vector3(0.0, 0.65, -body_w * 0.45 - 0.55)
 	nose.material_override = TacticalMeshes.create_unshaded_material(nose_color)
 	root.add_child(nose)
 
@@ -204,12 +243,11 @@ func _create_unit_placeholder_node(uid, friendly: bool, height: float) -> Node3D
 
 
 func _build_demo_scaffolding_hud() -> void:
-	var banner := PanelContainer.new()
-	banner.name = "DemoScaffoldingBanner"
-	banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	banner.position = Vector2(12.0, 10.0)
+	_banner = PanelContainer.new()
+	_banner.name = "DemoScaffoldingBanner"
+	_banner.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var style := StyleBoxFlat.new()
-	style.bg_color = Color(0.07, 0.09, 0.12, 0.90)
+	style.bg_color = Color(0.07, 0.09, 0.12, 0.92)
 	style.border_color = Color(0.76, 0.60, 0.24, 0.95)
 	style.set_border_width_all(1)
 	style.border_width_left = 4
@@ -218,25 +256,41 @@ func _build_demo_scaffolding_hud() -> void:
 	style.content_margin_right = 12.0
 	style.content_margin_top = 6.0
 	style.content_margin_bottom = 6.0
-	banner.add_theme_stylebox_override("panel", style)
+	_banner.add_theme_stylebox_override("panel", style)
 
 	var vbox := VBoxContainer.new()
 	vbox.add_theme_constant_override("separation", 2)
-	banner.add_child(vbox)
+	_banner.add_child(vbox)
 
-	var line1 := Label.new()
-	line1.text = "UI DEMO SCAFFOLDING - 3D blocks are placeholder unit markers driven by fake state"
-	line1.add_theme_font_size_override("font_size", 12)
-	line1.add_theme_color_override("font_color", Color(0.96, 0.84, 0.46))
-	vbox.add_child(line1)
+	_banner_line1 = Label.new()
+	_banner_line1.text = "UI DEMO SCAFFOLDING - 3D blocks are placeholder unit markers driven by fake state"
+	_banner_line1.add_theme_color_override("font_color", Color(0.96, 0.84, 0.46))
+	vbox.add_child(_banner_line1)
 
-	var line2 := Label.new()
-	line2.text = "Pan: WASD / Screen Edge   Rotate: Q/E / Mid-Drag   Zoom: Wheel   Select: Click / Box / 1-4   Orders: Right-Click / S"
-	line2.add_theme_font_size_override("font_size", 10)
-	line2.add_theme_color_override("font_color", Color(0.74, 0.80, 0.86))
-	vbox.add_child(line2)
+	_banner_line2 = Label.new()
+	_banner_line2.text = "Pan: WASD / Arrows / Edge   Rotate: Q/E / Mid-Drag   Zoom: Wheel   Select: Click / Box / 1-4   Orders: RMB Move or Attack / X Halt"
+	_banner_line2.add_theme_color_override("font_color", Color(0.78, 0.84, 0.90))
+	vbox.add_child(_banner_line2)
 
-	command_screen.hud_root.add_child(banner)
+	command_screen.hud_root.add_child(_banner)
+
+
+func _apply_hud_scale(vp_size: Vector2) -> void:
+	var scale_val := CommandBar.scale_for_viewport(vp_size)
+	if absf(scale_val - _last_ui_scale) < 1e-3:
+		return
+	_last_ui_scale = scale_val
+	var px_12 := maxi(12, roundi(12.0 * scale_val))
+	var px_13 := maxi(13, roundi(13.0 * scale_val))
+	if _banner != null:
+		_banner.position = Vector2(roundf(12.0 * scale_val), roundf(10.0 * scale_val))
+	if _banner_line1 != null:
+		_banner_line1.add_theme_font_size_override("font_size", px_13)
+	if _banner_line2 != null:
+		_banner_line2.add_theme_font_size_override("font_size", px_12)
+	for uid in _tag_texts_by_id:
+		var lbl: Label = _tag_texts_by_id[uid]
+		lbl.add_theme_font_size_override("font_size", px_12)
 
 
 func _sync_markers_and_labels() -> void:
@@ -245,7 +299,14 @@ func _sync_markers_and_labels() -> void:
 	var cam := command_screen.camera_rig.camera
 	var vp := get_viewport()
 	var vp_size := vp.get_visible_rect().size if vp != null else Vector2(1280.0, 720.0)
-	var max_label_y := vp_size.y - CommandBar.BAR_HEIGHT - 24.0
+	_apply_hud_scale(vp_size)
+	command_screen.command_bar.apply_viewport_scale(vp_size)
+	var bar_h := command_screen.command_bar.get_current_bar_height(vp_size)
+	var max_label_y := vp_size.y - bar_h - 24.0 * _last_ui_scale
+
+	var placed_rects: Array[Rect2] = []
+	if _banner != null and _banner.visible:
+		placed_rects.append(Rect2(_banner.position, _banner.get_combined_minimum_size()))
 
 	for uid in _markers_by_id:
 		var marker: Node3D = _markers_by_id[uid]
@@ -259,18 +320,34 @@ func _sync_markers_and_labels() -> void:
 		marker.position = pos
 		marker.rotation.y = fake_view.get_unit_heading(uid)
 
+		var lbl: Label = _tag_texts_by_id[uid]
+		var next_text := _format_unit_tag_text(uid)
+		if lbl.text != next_text:
+			lbl.text = next_text
+
 		var head_world := pos + Vector3(0.0, fake_view.get_unit_height(uid) + 0.9, 0.0)
 		if cam == null or cam.is_position_behind(head_world):
 			tag.visible = false
 		else:
 			var screen_pt := cam.unproject_position(head_world)
 			var tag_size := tag.get_combined_minimum_size()
-			var placed := Vector2(screen_pt.x - tag_size.x * 0.5, screen_pt.y - tag_size.y)
+			var placed := Vector2(
+				clampf(screen_pt.x - tag_size.x * 0.5, 6.0, maxf(6.0, vp_size.x - tag_size.x - 6.0)),
+				screen_pt.y - tag_size.y
+			)
+			var candidate := Rect2(placed, tag_size)
+			for _pass in 3:
+				for prev_r in placed_rects:
+					if candidate.grow(2.0).intersects(prev_r):
+						if candidate.position.y >= prev_r.position.y:
+							candidate.position.y = prev_r.end.y + 4.0
+						else:
+							candidate.position.y = prev_r.position.y - tag_size.y - 4.0
 			var in_bounds := (
-				placed.x >= -20.0
-				and placed.x + tag_size.x <= vp_size.x + 20.0
-				and placed.y >= 6.0
-				and placed.y <= max_label_y
+				candidate.position.y >= 4.0
+				and candidate.position.y <= max_label_y
 			)
 			tag.visible = in_bounds
-			tag.position = placed
+			tag.position = candidate.position
+			if in_bounds:
+				placed_rects.append(candidate)
