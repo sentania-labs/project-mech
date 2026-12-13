@@ -58,6 +58,11 @@ func _ready() -> void:
 	_walker.setup_from_id(mech_id)
 	var layout: Variant = JSON.parse_string(FileAccess.get_file_as_string("res://mechs/%s/parts.json" % mech_id))
 	MechDisplay.scale_gait(_walker, MechDisplay.leg_length(layout))
+	# Arms that carry a weapon swing less, as in the battle.
+	var data: Dictionary = preload("res://data/loader.gd").load_all()
+	if data.units.has(mech_id):
+		for side in MechDisplay.armed_arm_sides(data.units[mech_id]):
+			_walker.set_arm_swing_scale(side, MechWalker.ARMED_ARM_SWING)
 	_height = _model_height()
 	if cam == "top":
 		# Only the feet, so the view down shows which way they point.
@@ -123,7 +128,8 @@ func _place_camera(delta: float) -> void:
 		"side":
 			want = p + b * Vector3(-h * 1.5, h * 0.45, 0.0)
 		_:
-			want = p + b * Vector3(-h * 0.95, h * 0.6, -h * 0.95)
+			target = p + Vector3.UP * h * 0.45
+			want = p + b * Vector3(-h * 1.05, h * 0.55, -h * 1.05)
 	_cam_pos = want if delta >= 1.0 else _cam_pos.lerp(want, clampf(delta * 6.0, 0.0, 1.0))
 	_camera.global_position = _cam_pos
 	if cam == "top":

@@ -42,6 +42,10 @@ var rig: Node3D
 var walker: MechWalker
 var model: Node3D
 var heading := 0.0
+## Set by the battle scene each frame (is_engaging): the unit's target is in
+## weapon range. The walker then holds torso and arms on it: no scan, no
+## arm swing. Firing holds them too (muzzle_point).
+var engaged := false
 ## Top speed with one leg gone (m/s), from the battle's crawl rule.
 var crawl_speed := 0.0
 var pending_marker: Node3D
@@ -55,6 +59,9 @@ var scorched_locations: Dictionary = {}
 var collapsed := false
 var _collapse_t := -1.0
 var _collapse_settle := Transform3D.IDENTITY
+## Legs that go limp in the fall: [{node, from, to}] local transforms of
+## each thigh, eased in with the fall.
+var _droop: Array[Dictionary] = []
 ## Which way the wreck fell (radians from straight ahead).
 var fall_turn := 0.0
 const FALL_DIRECTIONS: Array[float] = [0.0, PI, PI * 0.5, -PI * 0.5]
@@ -98,6 +105,39 @@ func setup(u: SimUnit, ground_provider: Object, wreckage: Node3D) -> void:
 		_build_pending_marker()
 	_build_ring()
 	_build_team_marker()
+	if walker != null:
+		for s in armed_arm_sides(u.definition):
+			walker.set_arm_swing_scale(s, MechWalker.ARMED_ARM_SWING)
+
+
+## Arm sides ("left", "right") that carry a weapon mount in a unit definition.
+static func armed_arm_sides(def: Dictionary) -> Array[String]:
+	var out: Array[String] = []
+	for m in def.get("weapon_mounts", []):
+		var loc := String((m as Dictionary).get("location", ""))
+		if loc.begins_with("arm_") and not out.has(loc.trim_prefix("arm_")):
+			out.append(loc.trim_prefix("arm_"))
+	return out
+
+
+## Distance short of weapon range at which a unit starts bringing its guns
+## up, on top of what it covers in the aim blend at its speed (m).
+const ENGAGE_LEAD := 15.0
+
+
+## True when `u` is attacking a live target that its longest working weapon
+## reaches now or will within the aim blend: the walker should hold aim.
+static func is_engaging(b: Battle, u: SimUnit) -> bool:
+	if u.destroyed or u.order != SimUnit.Order.ATTACK:
+		return false
+	var t := b.get_unit(u.order_target)
+	if t == null or t.destroyed:
+		return false
+	var reach := 0.0
+	for i in u.active_weapons():
+		reach = maxf(reach, float(u.weapon_defs[i].max_range))
+	var lead := ENGAGE_LEAD + u.speed * 1.0
+	return u.position.distance_to(t.position) <= reach + lead
 
 
 func _build_model() -> void:
@@ -301,12 +341,12 @@ func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) ->
 		heading = unit_heading
 		rig.rotation.y = heading
 		if walker != null and is_inside_tree():
-			# A unit with a target holds its torso and arms on it (the sim
-			# turns the whole unit to face it): no scan, no arm swing.
-			var aiming := u.order == SimUnit.Order.ATTACK
-			walker.set_torso_aiming(aiming)
+			# Engaging (target in range): torso and arms hold on it (the sim
+			# turns the whole unit to face it). Walking toward a far target
+			# still scans and swings.
+			walker.set_torso_aiming(engaged)
 			for s in MechWalker.SIDES:
-				walker.set_arm_aiming(s, aiming)
+				walker.set_arm_aiming(s, engaged)
 			walker.tick(delta)
 	sync_damage(u)
 	_step_collapse(delta)
@@ -431,6 +471,7 @@ func collapse() -> void:
 	collapsed = true
 	_collapse_t = 0.0
 	_collapse_settle = _settled_correction()
+	_plan_leg_droop()
 	for m in body.find_children("*", "MeshInstance3D", true, false):
 		(m as MeshInstance3D).material_overlay = wreck_material()
 	if pending_marker != null:
@@ -449,6 +490,10 @@ func _step_collapse(delta: float) -> void:
 	_collapse_t = minf(_collapse_t + delta, COLLAPSE_TIME)
 	var k := _collapse_t / COLLAPSE_TIME
 	body.transform = Transform3D.IDENTITY.interpolate_with(_collapse_settle, k * k) * collapse_pose(k)
+	var limp := smoothstep(0.0, 1.0, k)
+	for dr in _droop:
+		if is_instance_valid(dr.node):
+			(dr.node as Node3D).transform = (dr.from as Transform3D).interpolate_with(dr.to, limp)
 	if _collapse_t >= COLLAPSE_TIME:
 		_collapse_t = COLLAPSE_TIME + 1.0
 
@@ -493,25 +538,111 @@ func _settled_correction() -> Transform3D:
 		var c := WreckSettle.clearances(moved, ground)
 		c.sort()
 		var score := c[int(c.size() * 0.1)] + 2.0 * maxf(0.0, -c[0])
-		# A fall that leaves the feet hanging in the air (on its side across
-		# a slope) looks propped up: count it against that way.
-		var feet := PackedVector3Array()
-		for pair in samples:
-			var m: Variant = pair[0]
-			if is_instance_valid(m) and (m as Node3D).is_inside_tree() and String((m as Node).name).ends_with("_foot"):
-				var xf := world * (m as Node3D).global_transform
-				for p in pair[1]:
-					feet.append(xf * p)
-		if not feet.is_empty():
-			var fc := WreckSettle.clearances(feet, ground)
-			fc.sort()
-			score += maxf(0.0, fc[0] - 1.0)
+		# A fall that leaves a foot hanging in the air (on its side across a
+		# slope, one leg stacked on the other) looks propped up: count every
+		# raised foot against that way.
+		score += feet_hang(samples, world, ground)
 		if score < best:
 			best = score
 			best_delta = world
 			fall_turn = turn_from_ahead
 	body.transform = saved
 	return here.affine_inverse() * best_delta * here
+
+
+## A wreck is rigid, so on a slope no way of falling may leave both feet on
+## the ground. With the body in its settled pose, swing each leg that still
+## hangs (foot more than half of FOOT_HANG_FREE up) down about its hip, as
+## far as it needs to rest, never burying the leg.
+const DROOP_MAX_DEG := 80.0
+
+
+func _plan_leg_droop() -> void:
+	_droop.clear()
+	if not has_model or not is_inside_tree():
+		return
+	var saved := body.transform
+	body.transform = _collapse_settle * collapse_pose(1.0)
+	var samples := WreckSettle.sample(body)
+	for s in ["left", "right"]:
+		var upper := parts.get("leg_%s_upper" % s) as Node3D
+		var foot := parts.get("leg_%s_foot" % s) as Node3D
+		if upper == null or foot == null or not is_instance_valid(upper) or not is_instance_valid(foot) \
+				or not upper.is_ancestor_of(foot):
+			continue
+		var leg_pts := PackedVector3Array()
+		var foot_pts := PackedVector3Array()
+		for pair in samples:
+			var m: Variant = pair[0]
+			if not is_instance_valid(m) or not (m as Node3D).is_inside_tree():
+				continue
+			if m == upper or upper.is_ancestor_of(m as Node):
+				var xf := (m as Node3D).global_transform
+				for p in pair[1]:
+					var w: Vector3 = xf * p
+					leg_pts.append(w)
+					if m == foot:
+						foot_pts.append(w)
+		if foot_pts.is_empty():
+			continue
+		var hang := _lowest_clearance(foot_pts, Transform3D.IDENTITY)
+		if hang <= FOOT_HANG_FREE * 0.5:
+			continue
+		var hip := upper.global_position
+		var centre := Vector3.ZERO
+		for p in foot_pts:
+			centre += p
+		centre /= foot_pts.size()
+		var axis := (centre - hip).cross(Vector3.DOWN)
+		if axis.length() < 1e-3:
+			continue
+		axis = axis.normalized()
+		var best := Transform3D.IDENTITY
+		var best_hang := hang
+		for i in range(1, int(DROOP_MAX_DEG / 2.0) + 1):
+			var rot := Transform3D(Basis.IDENTITY, hip) * Transform3D(Basis(axis, deg_to_rad(2.0 * i)), Vector3.ZERO) \
+					* Transform3D(Basis.IDENTITY, -hip)
+			if _lowest_clearance(leg_pts, rot) < -WreckSettle.MAX_SINK:
+				break
+			var f := _lowest_clearance(foot_pts, rot)
+			if f < best_hang:
+				best_hang = f
+				best = rot
+			if f <= 0.2:
+				break
+		if best != Transform3D.IDENTITY:
+			var parent := upper.get_parent() as Node3D
+			var to := parent.global_transform.affine_inverse() * best * upper.global_transform
+			_droop.append({"node": upper, "from": upper.transform, "to": to})
+	body.transform = saved
+
+
+func _lowest_clearance(points: PackedVector3Array, xf: Transform3D) -> float:
+	var low := INF
+	for p in points:
+		var w := xf * p
+		low = minf(low, w.y - float(ground.height_at(w.x, w.z)))
+	return low
+
+
+## Sum over the feet of how far each foot's lowest point stays above the
+## ground past FOOT_HANG_FREE, with the wreck moved by `world`.
+const FOOT_HANG_FREE := 1.0
+
+
+static func feet_hang(samples: Array, world: Transform3D, ground_provider: Object) -> float:
+	var total := 0.0
+	for pair in samples:
+		var m: Variant = pair[0]
+		if not is_instance_valid(m) or not (m as Node3D).is_inside_tree() or not String((m as Node).name).ends_with("_foot"):
+			continue
+		var xf := world * (m as Node3D).global_transform
+		var low := INF
+		for p in pair[1]:
+			var w: Vector3 = xf * p
+			low = minf(low, w.y - float(ground_provider.height_at(w.x, w.z)))
+		total += maxf(0.0, low - FOOT_HANG_FREE)
+	return total
 
 
 func _update_ring() -> void:
@@ -536,8 +667,12 @@ func _update_ring() -> void:
 	im.surface_end()
 
 
-## World point to fire from for a weapon on `loc`.
+## World point to fire from for a weapon on `loc`. Asked when a shot goes
+## out: the walker brings that weapon to bear first (aim_now), so the shot
+## never leaves a gun that is still swinging or scanning.
 func muzzle_point(loc: String) -> Vector3:
+	if walker != null and not collapsed:
+		walker.aim_now(loc.trim_prefix("arm_") if loc.begins_with("arm_") else "")
 	var fwd := -facing().z
 	if has_model:
 		var ps := parts_at(loc)

@@ -38,6 +38,14 @@ const SIDES: Array[String] = ["left", "right"]
 ## scale times by sqrt(leg / REFERENCE_LEG) (see MechDisplay.scale_gait) and
 ## swing and scan by its inverse.
 const REFERENCE_LEG := 4.1
+## Longest step (s) the body springs integrate in one go.
+const SPRING_STEP := 1.0 / 60.0
+## Longest frame (s) one tick accepts; a longer stall is cut to this.
+const MAX_TICK := 0.25
+## After a shot, the firing part stays aimed this long (s).
+const FIRE_HOLD := 2.0
+## Swing of an arm that carries a weapon, against an empty arm.
+const ARMED_ARM_SWING := 0.25
 
 ## Mech id under res://mechs/. Loaded in _ready unless setup() ran first.
 @export var mech_id := ""
@@ -129,6 +137,8 @@ var velocity := Vector3.ZERO
 var knee_direction := 1
 ## Steps forced because the body moved out of a planted foot's reach.
 var emergency_lifts := 0
+## Times the body state went non-finite and was reset (should stay 0).
+var nonfinite_recoveries := 0
 
 ## Rest yaw per foot mesh (by instance id), read once: models share their
 ## imported meshes.
@@ -166,8 +176,11 @@ var _arm_aiming := {"left": false, "right": false}
 var _arm_lost := {"left": false, "right": false}
 var _arm_free := {"left": 1.0, "right": 1.0}
 var _arm_pitch := {"left": 0.0, "right": 0.0}
+var _arm_swing_scale := {"left": 1.0, "right": 1.0}
+var _arm_hold := {"left": 0.0, "right": 0.0}
 var _torso_aiming := false
 var _torso_free := 1.0
+var _torso_hold := 0.0
 var _scan_rng := RandomNumberGenerator.new()
 var _scan_seeded := false
 var _scan_on := 0.0
@@ -329,6 +342,28 @@ func set_arm_aiming(side: String, aiming: bool) -> void:
 	_arm_aiming[side] = aiming
 
 
+## Swing of one arm against the default: an arm that carries a weapon
+## swings ARMED_ARM_SWING, so its barrel does not dip at every stride.
+func set_arm_swing_scale(side: String, scale: float) -> void:
+	_arm_swing_scale[side] = scale
+
+
+## A weapon fires now: bring the torso (and the arm, for "left" or "right")
+## to bear at once, so the shot leaves an aimed gun, and hold it there for
+## FIRE_HOLD seconds. Poses straight away.
+func aim_now(arm_side: String = "") -> void:
+	if not _ready_to_walk:
+		return
+	_torso_hold = FIRE_HOLD
+	_torso_free = 0.0
+	_torso_yaw = -_hip_yaw
+	if arm_side in SIDES:
+		_arm_hold[arm_side] = FIRE_HOLD
+		_arm_free[arm_side] = 0.0
+		_arm_pitch[arm_side] = 0.0
+	_pose_upper_body()
+
+
 ## A destroyed arm is gone: the walker stops posing it. (An arm node that
 ## has been taken out of the model counts as lost without this call.)
 func set_arm_destroyed(side: String, destroyed: bool) -> void:
@@ -338,8 +373,9 @@ func set_arm_destroyed(side: String, destroyed: bool) -> void:
 func is_arm_lost(side: String) -> bool:
 	if _arm_lost[side]:
 		return true
-	var arm: Node3D = _arms.get(side)
-	return arm == null or not is_instance_valid(arm) or not _model.is_ancestor_of(arm)
+	# Untyped: a freed node cannot be assigned to a typed variable.
+	var arm: Variant = _arms.get(side)
+	return arm == null or not is_instance_valid(arm) or not _model.is_ancestor_of(arm as Node)
 
 
 ## Torso turn (radians, + = to the left) against the heading, scan and run
@@ -489,6 +525,7 @@ func ground_normal(x: float, z: float) -> Vector3:
 func tick(delta: float) -> void:
 	if not _ready_to_walk or delta <= 0.0:
 		return
+	delta = minf(delta, MAX_TICK)
 	_update_motion(delta)
 	_update_gait(delta)
 	_update_body(delta)
@@ -815,18 +852,39 @@ func _update_body(delta: float) -> void:
 	var target := _target_body_height(bob)
 	# Heavy springs: the pelvis lags its target, sags and checks back on each
 	# footfall.
+	# Integrated in short sub-steps: one long frame (a slow machine, a stall)
+	# in a single explicit step is unstable once w0 * dt passes 2, and the
+	# springs run off to infinity.
 	var w0 := TAU * body_spring_hz
-	var acc := w0 * w0 * (target - _body_y) - 2.0 * body_spring_damping * w0 * _body_vy
-	_body_vy += acc * delta
-	_body_y += _body_vy * delta
-	var sacc := -w0 * w0 * _surge - 2.0 * body_spring_damping * w0 * _surge_v
-	_surge_v += sacc * delta
-	_surge += _surge_v * delta
+	var n := ceili(delta / SPRING_STEP)
+	var h := delta / n
+	for i in n:
+		var acc := w0 * w0 * (target - _body_y) - 2.0 * body_spring_damping * w0 * _body_vy
+		_body_vy += acc * h
+		_body_y += _body_vy * h
+		var sacc := -w0 * w0 * _surge - 2.0 * body_spring_damping * w0 * _surge_v
+		_surge_v += sacc * h
+		_surge += _surge_v * h
 	var f := clampf(delta * 5.0, 0.0, 1.0)
 	_sway = lerpf(_sway, sway, f)
 	_roll = lerpf(_roll, roll, f)
 	var lean_deg := clampf(ground_speed() * lean_deg_per_mps, 0.0, 4.0) + run_lean_deg * _run
 	_lean = lerpf(_lean, -deg_to_rad(lean_deg), f)
+
+
+func _recover_body() -> void:
+	nonfinite_recoveries += 1
+	_body_y = _target_body_height(0.0)
+	_body_vy = 0.0
+	_surge = 0.0
+	_surge_v = 0.0
+	_sway = 0.0
+	_roll = 0.0
+	_lean = 0.0
+	_hip_yaw = 0.0
+	_torso_yaw = 0.0
+	if not is_finite(_body_y):
+		_body_y = global_position.y + _pelvis_rest.y
 
 
 func _pelvis_transform(y: float) -> Transform3D:
@@ -867,6 +925,10 @@ func _pose() -> void:
 			emergency_lifts += 1
 			_start_swing(leg, ground_speed(), gait_timing(ground_speed()))
 			_foot_pose(leg)
+	if not t.is_finite():
+		# Never pose from a broken body state: start the body over.
+		_recover_body()
+		t = _pelvis_transform(_body_y)
 	_pelvis.global_transform = t
 	for side in SIDES:
 		var leg: Leg = _legs[side]
@@ -947,11 +1009,14 @@ func _update_upper_body(delta: float) -> void:
 	_update_scan(delta, inv)
 	_scan_on = move_toward(_scan_on, 1.0 if speed > 0.3 else 0.0, delta / 1.5)
 	var blend := delta / maxf(aim_blend_time, 0.01)
-	_torso_free = move_toward(_torso_free, 0.0 if _torso_aiming else 1.0, blend)
+	_torso_hold = maxf(_torso_hold - delta, 0.0)
+	_torso_free = move_toward(_torso_free, 0.0 if _torso_aiming or _torso_hold > 0.0 else 1.0, blend)
 	var reach := {}
 	for side in SIDES:
 		reach[side] = leg_reach(side) * go
-		_arm_free[side] = move_toward(_arm_free[side], 0.0 if _arm_aiming[side] else 1.0, blend)
+		_arm_hold[side] = maxf(_arm_hold[side] - delta, 0.0)
+		var held: bool = _arm_aiming[side] or _arm_hold[side] > 0.0
+		_arm_free[side] = move_toward(_arm_free[side], 0.0 if held else 1.0, blend)
 	# Light smoothing only: the swing must stay in time with the legs.
 	var f := clampf(delta * 25.0, 0.0, 1.0)
 	# Hips turn toward the leading leg in the run (left leg ahead: left hip
@@ -964,14 +1029,15 @@ func _update_upper_body(delta: float) -> void:
 	var amp := deg_to_rad(lerpf(arm_swing_walk_deg, arm_swing_run_deg, _run)) * inv
 	for side in SIDES:
 		var opposite := "right" if side == "left" else "left"
-		var want := amp * float(reach[opposite]) * smoothstep(0.0, 1.0, _arm_free[side])
+		var want := amp * float(_arm_swing_scale[side]) * clampf(float(reach[opposite]), -1.0, 1.0) \
+				* smoothstep(0.0, 1.0, _arm_free[side])
 		if is_arm_lost(side):
 			want = 0.0
 		_arm_pitch[side] = lerpf(_arm_pitch[side], want, f)
 
 
 func _pose_upper_body() -> void:
-	if _torso != null and is_instance_valid(_torso):
+	if is_instance_valid(_torso):
 		_torso.transform = Transform3D(Basis(Vector3.UP, _torso_yaw) * _torso_rest.basis, _torso_rest.origin)
 	for side in _arms:
 		if is_arm_lost(side):
