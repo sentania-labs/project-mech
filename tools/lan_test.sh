@@ -3,12 +3,15 @@
 #   1. the joiner orders one of its units to move; the host applies it and the
 #      joiner's received state shows it
 #   2. kill the joiner: the host pauses the battle
-#   3. start the joiner again with its token: the battle resumes
+#   3. start the joiner again: it finds its saved token for that host and
+#      proves it holds it; the battle resumes
 #   3b. freeze the joiner (SIGSTOP) until the host drops it, thaw it: it
 #      reconnects by itself and the battle resumes
 #   4. kill it again: with a short timeout, side two concedes
 # Kills every process it started, also on failure. Exit 0 = pass.
+# The token itself never appears in arguments, status files or this output.
 # Env: LAN_TEST_PORT (default 24870), LAN_TEST_KEEP=1 keeps the work folder.
+# `tools/lan_test.sh --self-test` checks only the process bookkeeping.
 set -uo pipefail
 cd "$(dirname "$0")/.." || exit 1
 
@@ -18,14 +21,27 @@ UNIT=4             # side two's first unit
 GOAL_X=-100
 GOAL_Z=-200
 work=$(mktemp -d "${TMPDIR:-/tmp}/lan_test.XXXXXX")
+# Children still running. A child is taken off once it has been reaped, so
+# cleanup never signals a number the system may have given to someone else.
 pids=()
 
-cleanup() {
-  for p in "${pids[@]}"; do
-    kill -CONT "$p" 2>/dev/null
-    kill -9 "$p" 2>/dev/null
+# stop_pid PID: kill a child, reap it, forget it.
+stop_pid() {
+  local p=$1 keep=() q
+  kill -CONT "$p" 2>/dev/null
+  kill -9 "$p" 2>/dev/null
+  wait "$p" 2>/dev/null
+  for q in "${pids[@]}"; do
+    [ "$q" = "$p" ] || keep+=("$q")
   done
-  wait 2>/dev/null
+  pids=("${keep[@]}")
+}
+
+cleanup() {
+  local p
+  for p in "${pids[@]}"; do
+    stop_pid "$p"
+  done
   if [ "${LAN_TEST_KEEP:-0}" = 1 ]; then
     echo "work folder kept: $work"
   else
@@ -88,6 +104,19 @@ run_game() {  # LOG ARGS...
   pids+=($!)
 }
 
+if [ "${1:-}" = "--self-test" ]; then
+  sleep 60 & pids+=($!); a=$!
+  sleep 60 & pids+=($!); b=$!
+  stop_pid "$a"
+  if [ "${pids[*]}" != "$b" ] || kill -0 "$a" 2>/dev/null; then
+    echo "FAIL: self-test: after stopping $a the list is '${pids[*]}'"; exit 1
+  fi
+  stop_pid "$b"
+  [ ${#pids[@]} -eq 0 ] || { echo "FAIL: self-test: list not empty"; exit 1; }
+  echo "PASS: self-test"
+  exit 0
+fi
+
 tools/import.sh || exit 1
 export LIBGL_ALWAYS_SOFTWARE=1
 
@@ -112,24 +141,24 @@ wait_for 10 "$J" "s['units'][$UNIT]['order'] == 1 and abs(s['units'][$UNIT]['ord
   "joiner's received state shows the order"
 wait_for 10 "$J" "abs(s['units'][$UNIT]['z'] - ($start_z)) > 2.0" "joiner sees its unit moving"
 t "$H" "s['units'][0]['order'] == 0" || fail "a side one unit took an order it should not have"
-token=$(q "$J" 's["token"]')
-[ ${#token} -eq 32 ] || fail "no session token (got '$token')"
-echo "ok: token issued"
+t "$J" 's["has_token"]' || fail "no session token issued"
+grep -q '^token="[0-9a-f]\{32\}"$' "$work/join.cfg" || fail "token not saved for the rejoin"
+echo "ok: token issued and saved"
 
 # 2. Drop.
-kill -9 "$join_pid"; wait "$join_pid" 2>/dev/null
+stop_pid "$join_pid"
 wait_for 15 "$H" 's["session"] == "dropped"' "host paused for the dropped joiner"
 t1=$(q "$H" 's["time"]')
 sleep 2
 t "$H" "abs(s['time'] - $t1) < 1e-6" || fail "battle kept running while the joiner was away"
 echo "ok: battle clock stopped while paused"
 
-# 3. Rejoin with the token.
+# 3. Rejoin: same address and port, so the saved token is used.
 run_game "$work/join2.log" --lan-join=127.0.0.1 --lan-port="$PORT" --lan-status="$J.2" \
-  --lan-config="$work/join.cfg" --lan-token="$token"
+  --lan-config="$work/join.cfg"
 join_pid=${pids[-1]}
 wait_for 30 "$J.2" 's.get("have_state") and s["link"] == "connected"' "rejoined joiner has the full state"
-t "$J.2" "s['units'][$UNIT]['order'] == 1" || fail "rejoined joiner's state lacks the earlier order"
+t "$J.2" "abs(s['units'][$UNIT]['order_x'] - $GOAL_X) < 0.01" || fail "rejoined joiner's state lacks the earlier order"
 wait_for 10 "$H" "s['session'] == 'running' and s['time'] > $t1 + 0.5" "battle resumed after the countdown"
 t "$J.2" 's["rejected"] == 0' || fail "joiner dropped packets as invalid"
 
@@ -142,13 +171,18 @@ wait_for 30 "$H" 's["session"] == "running" and s["joiner"]' "thawed joiner reco
 t "$J.2" 's["link"] == "connected"' || fail "joiner link not connected after the blip"
 
 # 4. Drop again and let the time run out.
-kill -9 "$join_pid"; wait "$join_pid" 2>/dev/null
+stop_pid "$join_pid"
 wait_for 15 "$H" 's["session"] == "dropped"' "host paused again"
 wait_for $((DROP_TIMEOUT + 10)) "$H" 's["result"].get("winner") == 1 and s["result"].get("reason") == "side two disconnected"' \
   "side two conceded after the timeout"
 t "$H" 's["session"] == "over"' || fail "session not over"
 
 kill -0 "$host_pid" 2>/dev/null || fail "host process died"
+saved=$(sed -n 's/^token="\(.*\)"$/\1/p' "$work/join.cfg")
+if [ -n "$saved" ] && grep -qF "$saved" "$work"/*.json "$work"/*.log; then
+  echo "FAIL: the token shows in a status file or log (not printed)"
+  exit 1
+fi
 if grep -E "SCRIPT ERROR|Parse Error" "$work"/*.log >/dev/null; then
   fail "script errors in a log"
 fi

@@ -2,10 +2,20 @@ class_name LanClient
 extends LanPeer
 ## The joiner: plays side two. Never runs the battle; sends its orders to the
 ## host and draws the state the host sends (through a ReplicaRunner). If the
-## host goes quiet it keeps trying to reconnect with its session token for
-## HostLink.RECONNECT_WINDOW seconds.
+## host goes quiet it keeps trying to reconnect for HostLink.RECONNECT_WINDOW
+## seconds, proving it holds the session token without sending it, and only
+## after the host has proved the same (see NetProtocol).
+##
+## Every connection starts unwelcomed: until the host's one welcome on this
+## connection, only a challenge, welcome or reject is read. A connection
+## that gets no welcome within WELCOME_TIMEOUT is dropped (and retried while
+## reconnecting).
 
 const RETRY_PERIOD := 2.0
+const WELCOME_TIMEOUT := 5.0
+## Packets per second read from the host; more are dropped unread. The
+## host sends about 30 events + 10 states + 4 session packets a second.
+const HOST_PACKETS_PER_SECOND := 400
 const DEFAULT_CONFIG := "user://lan.cfg"
 
 var address := ""
@@ -22,6 +32,15 @@ var test_move := ""
 var _pending_state: Dictionary = {}
 var _retry_timer := 0.0
 var _session: Dictionary = {}
+## This connection: when it was opened, our nonce, whether we answered a
+## challenge and whether the host has welcomed us on it.
+var _attempt_at := 0.0
+var _cnonce := ""
+var _answered := false
+var _conn_welcomed := false
+var _window_start := 0.0
+var _packets_in_window := 0
+var _lobby_gone_shown := false
 
 
 func _init() -> void:
@@ -36,20 +55,29 @@ func _ready() -> void:
 
 
 ## Connect to `host_address`:`host_port`. `session_token` is "" for a new
-## player, or the token from an earlier join to take that seat back.
+## player, or the token from an earlier join to take that seat back (it is
+## then retried for the reconnect window, like a lost connection).
 func join(host_address: String, host_port: int, session_token: String = "") -> int:
 	address = host_address
 	port = host_port
 	token = session_token if NetProtocol.is_token(session_token) else ""
 	save_config()
+	link = HostLink.new(link.window)
+	if token != "":
+		link.rejoin(now())
+		_retry_timer = RETRY_PERIOD
 	lobby_text = "Connecting to %s:%d" % [address, port]
 	return _connect()
 
 
 func _connect() -> int:
 	close_peer()
+	_attempt_at = now()
+	_cnonce = ""
+	_answered = false
+	_conn_welcomed = false
 	var enet := ENetMultiplayerPeer.new()
-	var err := enet.create_client(address, port)
+	var err := enet.create_client(address, port, CHANNELS)
 	if err != OK:
 		lobby_text = "Could not connect (%s)" % error_string(err)
 		lobby_changed.emit()
@@ -58,9 +86,15 @@ func _connect() -> int:
 	return OK
 
 
+func close_peer() -> void:
+	super.close_peer()
+	_conn_welcomed = false
+
+
 func _on_connected() -> void:
 	set_peer_timeout(1)
-	send(NetProtocol.hello(token), 1)
+	_cnonce = NetProtocol.new_nonce()
+	send(NetProtocol.hello(token != "", _cnonce), 1)
 
 
 func _on_failed() -> void:
@@ -71,31 +105,52 @@ func _on_failed() -> void:
 
 
 func _on_lost() -> void:
+	var was_welcomed := _conn_welcomed
 	close_peer()
-	if in_battle and link.state == "connected":
+	if runner != null and runner.is_finished():
+		# The battle has its result: nothing to come back to.
+		link.finished()
+		forget_token()
+	elif in_battle and link.state == "connected":
 		link.lost(now())
 		_retry_timer = RETRY_PERIOD
-	elif not in_battle:
+	elif link.reconnecting():
+		pass  # this attempt failed; _process tries again
+	elif not in_battle and was_welcomed:
 		welcomed = false
 		lobby_text = "Disconnected from the host"
 		lobby_changed.emit()
 
 
+func limit(id: int) -> int:
+	if id != 1:
+		return 0
+	var t := now()
+	if t - _window_start >= 1.0:
+		_window_start = t
+		_packets_in_window = 0
+	_packets_in_window += 1
+	if _packets_in_window > HOST_PACKETS_PER_SECOND:
+		return 0
+	return NetProtocol.MAX_PACKET
+
+
 func handle(id: int, msg: Dictionary) -> void:
 	if id != 1:
 		return
+	if not _conn_welcomed:
+		match msg.t:
+			"challenge":
+				_challenge(msg)
+			"welcome":
+				_welcome(msg)
+			"reject":
+				_reject(msg)
+		# Nothing else counts before the welcome on this connection.
+		return
 	match msg.t:
-		"welcome":
-			_welcome(msg)
 		"reject":
-			var why := NetProtocol.clean_text(msg.get("reason"))
-			close_peer()
-			if in_battle:
-				link.refused(why)
-				forget_token()
-			else:
-				lobby_text = "The host refused: %s" % why
-				lobby_changed.emit()
+			_reject(msg)
 		"start":
 			if welcomed and not in_battle:
 				var s: Variant = msg.get("seed")
@@ -106,7 +161,7 @@ func handle(id: int, msg: Dictionary) -> void:
 			if runner is ReplicaRunner:
 				if (runner as ReplicaRunner).apply_state(msg):
 					_maybe_test_move()
-			else:
+			elif _pending_state.is_empty() or int(msg.get("step", -1)) >= int(_pending_state.get("step", -1)):
 				_pending_state = msg
 		"events":
 			if runner is ReplicaRunner:
@@ -129,26 +184,75 @@ func handle(id: int, msg: Dictionary) -> void:
 				lobby_changed.emit()
 
 
+## The host proves it holds our token; we answer with our proof.
+func _challenge(msg: Dictionary) -> void:
+	var hnonce: Variant = msg.get("nonce")
+	if _answered or token == "" or _cnonce == "" or not NetProtocol.is_nonce(hnonce):
+		return
+	_answered = true
+	if not NetProtocol.proof_matches(msg.get("proof"), NetProtocol.host_proof(token, _cnonce, hnonce)):
+		# Not the host we were playing with (or it has restarted): our
+		# battle is not there. Never send it anything about the token.
+		close_peer()
+		forget_token()
+		_refused("that host is not running our battle")
+		return
+	send({"t": "prove", "proof": NetProtocol.join_proof(token, _cnonce, hnonce)}, 1)
+
+
+func _reject(msg: Dictionary) -> void:
+	var why := NetProtocol.clean_text(msg.get("reason"))
+	close_peer()
+	if why == "the seat is taken" and link.reconnecting():
+		return  # our old connection has not timed out on the host yet: retry
+	if not in_battle and why == "no battle to rejoin":
+		# The battle our saved token was for is gone: join as a new player.
+		forget_token()
+		join(address, port, "")
+		return
+	if why == "the token did not match":
+		forget_token()
+	_refused(why)
+
+
+func _refused(why: String) -> void:
+	if in_battle or link.reconnecting():
+		link.refused(why)
+	if not in_battle:
+		lobby_text = "The host refused: %s" % why
+		lobby_changed.emit()
+
+
 func _welcome(msg: Dictionary) -> void:
-	var t: Variant = msg.get("token")
 	var s: Variant = msg.get("seed")
 	var started: Variant = msg.get("started")
-	if not NetProtocol.is_token(t) or msg.get("side") != 2 or not s is int or s < 0 or s >= 1000000 \
-			or not started is bool:
+	var side_v: Variant = msg.get("side")
+	var t: Variant = msg.get("token")
+	var rejoining := token != ""
+	var ok: bool = side_v is int and side_v == 2 and s is int and s >= 0 and s < 1000000 and started is bool
+	# A new player gets its token here; a player coming back keeps its own
+	# and must have answered the host's challenge first.
+	if rejoining:
+		ok = ok and _answered and t == null
+	else:
+		ok = ok and NetProtocol.is_token(t)
+	if not ok:
 		close_peer()
-		lobby_text = "The host sent a bad welcome"
-		lobby_changed.emit()
+		_refused("the host sent a bad welcome")
 		return
 	if in_battle and s != seed_value:
-		# A different battle on the same address: ours is gone.
 		close_peer()
-		link.refused("a different battle")
+		_refused("a different battle")
 		return
-	token = t
+	if not link.connected(now()):
+		close_peer()  # too late: the reconnect window ran out
+		return
+	_conn_welcomed = true
+	if not rejoining:
+		token = t
 	seed_value = s
 	welcomed = true
 	save_config()
-	link.connected(now())
 	if started:
 		show_banner("")
 		_enter_battle()
@@ -180,7 +284,8 @@ func _maybe_test_move() -> void:
 
 
 func send_order(msg: Dictionary) -> void:
-	send(msg, 1)
+	if _conn_welcomed:
+		send(msg, 1)
 
 
 # --- battle -------------------------------------------------------------
@@ -203,13 +308,21 @@ func attach(battle_scene: Node) -> void:
 
 func _process(delta: float) -> void:
 	super._process(delta)
-	if not in_battle:
-		return
 	var t := now()
+	# An attempt the host never welcomed is given up.
+	if mp() != null and mp().multiplayer_peer != null and not _conn_welcomed \
+			and t - _attempt_at > WELCOME_TIMEOUT:
+		close_peer()
+		if link.reconnecting():
+			_retry_timer = 0.0
+		else:
+			lobby_text = "No answer from %s:%d" % [address, port]
+			lobby_changed.emit()
 	link.tick(t)
 	match link.state:
 		"lost":
-			show_banner("Connection to the host lost\nReconnecting... %d s" % ceili(link.seconds_left(t)))
+			if in_battle:
+				show_banner("Connection to the host lost\nReconnecting... %d s" % ceili(link.seconds_left(t)))
 			_retry_timer -= delta
 			if _retry_timer <= 0.0:
 				_retry_timer = RETRY_PERIOD
@@ -219,10 +332,13 @@ func _process(delta: float) -> void:
 					_connect()
 		"gone":
 			close_peer()
-			if runner != null and runner.is_finished():
-				show_banner("")
-			else:
-				show_banner(gone_text(link.reason))
+			if in_battle:
+				show_banner("" if link.reason == "finished" else gone_text(link.reason))
+			elif not _lobby_gone_shown:
+				_lobby_gone_shown = true
+				if link.reason == "timeout":
+					lobby_text = "Could not get back into the battle at %s:%d" % [address, port]
+					lobby_changed.emit()
 
 
 static func gone_text(reason: String) -> String:
@@ -271,12 +387,26 @@ static func load_config(path: String = DEFAULT_CONFIG) -> Dictionary:
 	return out
 
 
+## What the address field shows for remembered settings `cfg`: the address,
+## with ":port" when it is not the default.
+static func address_text(cfg: Dictionary) -> String:
+	var a := String(cfg.get("address", ""))
+	var p := int(cfg.get("port", NetProtocol.DEFAULT_PORT))
+	if a == "" or p == NetProtocol.DEFAULT_PORT:
+		return a
+	return "%s:%d" % [a, p]
+
+
 func save_config() -> void:
 	var cf := ConfigFile.new()
 	cf.set_value("lan", "address", address)
 	cf.set_value("lan", "port", port)
 	cf.set_value("lan", "token", token)
-	cf.save(config_path)
+	if cf.save(config_path) == OK:
+		# The token is a seat key: readable by this user only, where the
+		# system allows it.
+		FileAccess.set_unix_permissions(ProjectSettings.globalize_path(config_path),
+			FileAccess.UNIX_READ_OWNER | FileAccess.UNIX_WRITE_OWNER)
 
 
 func forget_token() -> void:
@@ -284,8 +414,9 @@ func forget_token() -> void:
 	save_config()
 
 
+## Status for tests. Never the token itself.
 func status() -> Dictionary:
-	var s := {"role": "join", "link": link.state, "reason": link.reason, "token": token,
+	var s := {"role": "join", "link": link.state, "reason": link.reason, "has_token": token != "",
 		"in_battle": in_battle, "session": _session.get("state", "")}
 	if runner is ReplicaRunner:
 		s["have_state"] = (runner as ReplicaRunner).has_state

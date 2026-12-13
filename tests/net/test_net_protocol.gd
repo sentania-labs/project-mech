@@ -219,28 +219,27 @@ func test_unpack_bounds() -> void:
 	var big := PackedByteArray()
 	big.resize(NetProtocol.MAX_PACKET + 1)
 	check(NetProtocol.unpack(big).is_empty(), "too big")
-	check(NetProtocol.unpack(var_to_bytes([1, 2])).is_empty(), "not a dictionary")
-	check(NetProtocol.unpack(var_to_bytes({"x": 1})).is_empty(), "no type")
-	check(NetProtocol.unpack(var_to_bytes({"t": 5})).is_empty(), "type not text")
-	# Objects and junk bytes are refused by the engine's decoder too, but it
-	# logs an error for them, which this runner counts as a failure; checked
-	# by hand (see REPORT.md) rather than here.
-	check_eq(NetProtocol.unpack(var_to_bytes({"t": "pause"})), {"t": "pause"}, "good packet")
+	check(NetProtocol.unpack(NetCodec.encode([1, 2])).is_empty(), "not a dictionary")
+	check(NetProtocol.unpack(NetCodec.encode({"x": 1})).is_empty(), "no type")
+	check(NetProtocol.unpack(NetCodec.encode({"t": 5})).is_empty(), "type not text")
+	check_eq(NetProtocol.unpack(NetCodec.encode({"t": "pause"})), {"t": "pause"}, "good packet")
 
 
-func test_hello_checks_version_and_data() -> void:
+func test_hello_checks_version_build_and_data() -> void:
 	var v := NetProtocol.game_version()
 	var h := NetProtocol.data_hash()
+	var c := NetProtocol.code_hash()
 	check_eq(h.length(), 64, "sha-256 hex")
-	check_eq(NetProtocol.hello_error(NetProtocol.hello(""), v, h), "", "same game accepted")
-	check(NetProtocol.hello_error(NetProtocol.hello(""), v + "x", h) != "", "other version refused")
-	check(NetProtocol.hello_error(NetProtocol.hello(""), v, "0" + h.substr(1)) != "", "other data refused")
-	var t := NetProtocol.new_token()
-	check(NetProtocol.is_token(t), "token well formed")
-	check_eq(NetProtocol.hello_error(NetProtocol.hello(t), v, h), "", "token accepted")
-	var bad := NetProtocol.hello("")
-	bad.token = "../../etc"
-	check(NetProtocol.hello_error(bad, v, h) != "", "bad token refused")
+	var hello := NetProtocol.hello(false, NetProtocol.new_nonce())
+	check_eq(NetProtocol.hello_error(hello, v, h, c), "", "same game accepted")
+	check(NetProtocol.hello_error(hello, v + "x", h, c) != "", "other version refused")
+	check(NetProtocol.hello_error(hello, v, "0" + h.substr(1), c) != "", "other data refused")
+	check(NetProtocol.hello_error(hello, v, h, "0" + c.substr(1)) != "", "other build refused")
+	var bad := hello.duplicate()
+	bad.nonce = "../../etc"
+	check(NetProtocol.hello_error(bad, v, h, c) != "", "bad nonce refused")
+	check(not hello.has("token"), "hello never carries a token")
+	check(NetProtocol.is_token(NetProtocol.new_token()), "token well formed")
 
 
 func test_data_hash_sees_a_changed_file() -> void:

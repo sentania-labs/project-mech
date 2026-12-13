@@ -11,7 +11,8 @@ extends RefCounted
 ##   countdown -> running      tick(), RESUME_COUNTDOWN seconds later
 ##   running, paused, countdown -> dropped   joiner_left()
 ##   dropped   -> countdown    joiner_joined() before the deadline
-##   dropped   -> over         tick() at the deadline: side two concedes
+##   dropped   -> over         tick() or joiner_joined() at or after the
+##                             deadline: side two concedes
 ##   any       -> over         finish()
 
 const DROP_TIMEOUT := 60.0
@@ -47,12 +48,17 @@ func sim_running() -> bool:
 	return state == "running"
 
 
-func joiner_joined(now: float) -> void:
+## A joiner is in. Returns false if it came too late: the deadline has
+## passed (even if tick() has not run since), side two has conceded.
+func joiner_joined(now: float) -> bool:
+	if state == "dropped" and tick(now) == "concede":
+		return false
 	joiner_present = true
 	if state == "dropped":
 		state = "countdown"
 		by = 0
 		_until = now + RESUME_COUNTDOWN
+	return true
 
 
 func joiner_left(now: float) -> void:
@@ -82,6 +88,7 @@ func resume(side: int, now: float) -> bool:
 
 func finish() -> void:
 	state = "over"
+	by = 0
 
 
 ## Move on with time. Returns "resumed" when a countdown ends, "concede"
@@ -92,6 +99,7 @@ func tick(now: float) -> String:
 		return "resumed"
 	if state == "dropped" and now >= _until:
 		state = "over"
+		by = 0
 		conceded = true
 		return "concede"
 	return ""

@@ -6,9 +6,16 @@ extends Node
 ## never run: "PMECH <protocol> <game port>".
 
 signal host_found(address: String, port: int)
+## A host not heard for EXPIRE seconds is dropped from the list.
+signal host_lost(address: String, port: int)
 
 const PERIOD := 1.0
 const MAGIC := "PMECH"
+const MAX_HOSTS := 8
+const EXPIRE := 5.0
+
+## "address:port" -> [address, port, last heard (seconds)]
+var hosts: Dictionary = {}
 
 var _udp: PacketPeerUDP
 var _announce_port := 0
@@ -75,8 +82,33 @@ func _process(delta: float) -> void:
 		if bytes.size() > 32:
 			continue
 		var p := parse(bytes.get_string_from_ascii())
-		if p != 0:
+		if p != 0 and seen(_udp.get_packet_ip(), p, Time.get_ticks_msec() / 1000.0):
 			host_found.emit(_udp.get_packet_ip(), p)
+	for gone in expire(Time.get_ticks_msec() / 1000.0):
+		host_lost.emit(gone[0], gone[1])
+
+
+## Note host `address`:`port` heard at time `t`. True if it is new to the
+## list (and there was room for it).
+func seen(address: String, port: int, t: float) -> bool:
+	var key := "%s:%d" % [address, port]
+	if hosts.has(key):
+		hosts[key][2] = t
+		return false
+	if hosts.size() >= MAX_HOSTS:
+		return false
+	hosts[key] = [address, port, t]
+	return true
+
+
+## Drop hosts not heard since `t` - EXPIRE; returns them as [address, port].
+func expire(t: float) -> Array:
+	var out: Array = []
+	for key in hosts.keys():
+		if t - float(hosts[key][2]) >= EXPIRE:
+			out.append([hosts[key][0], hosts[key][1]])
+			hosts.erase(key)
+	return out
 
 
 func _exit_tree() -> void:

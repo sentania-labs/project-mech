@@ -16,6 +16,11 @@ signal battle_ready
 const PEER_TIMEOUT_MIN_MS := 2000
 const PEER_TIMEOUT_MAX_MS := 5000
 const STATUS_PERIOD := 0.25
+## ENet channels: 0 reliable and ordered (control, events, results), 1
+## unreliable and ordered (state snapshots: a late one is simply replaced,
+## and never holds up a pause or result behind a retransmission).
+const CHANNELS := 2
+const STATE_CHANNEL := 1
 
 var side := 1
 var seed_value := 7
@@ -28,10 +33,17 @@ var status_path := ""
 var scene: Node = null
 var runner: BattleRunner = null
 var banner: Label = null
+## Tests: a Callable returning the time in seconds, in place of the real clock.
+var clock: Callable
+## Tests: a Callable(msg, peer_id, unreliable) that takes every packet sent
+## in place of the network.
+var send_hook: Callable
 var _status_timer := 0.0
 
 
 func now() -> float:
+	if clock.is_valid():
+		return clock.call()
 	return Time.get_ticks_msec() / 1000.0
 
 
@@ -53,7 +65,12 @@ func _exit_tree() -> void:
 		m.peer_packet.disconnect(_on_packet)
 
 
-func send(msg: Dictionary, peer_id: int) -> void:
+## Send `msg` to `peer_id`: reliable on channel 0, or `unreliable` on the
+## state channel.
+func send(msg: Dictionary, peer_id: int, unreliable: bool = false) -> void:
+	if send_hook.is_valid():
+		send_hook.call(msg, peer_id, unreliable)
+		return
 	var m := mp()
 	if m == null or m.multiplayer_peer == null or peer_id == 0:
 		return
@@ -65,14 +82,42 @@ func send(msg: Dictionary, peer_id: int) -> void:
 	if bytes.size() > NetProtocol.MAX_PACKET:
 		push_warning("LAN: packet %s too big, not sent" % msg.get("t"))
 		return
-	m.send_bytes(bytes, peer_id, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
+	if unreliable:
+		m.send_bytes(bytes, peer_id, MultiplayerPeer.TRANSFER_MODE_UNRELIABLE_ORDERED, STATE_CHANNEL)
+	else:
+		m.send_bytes(bytes, peer_id, MultiplayerPeer.TRANSFER_MODE_RELIABLE)
 
 
 func _on_packet(peer_id: int, bytes: PackedByteArray) -> void:
-	var msg := NetProtocol.unpack(bytes)
+	receive(peer_id, bytes)
+
+
+## One packet from the network. Who sent it and how big it is are checked
+## before anything is decoded: limit() says how much this sender may send
+## now (0: nothing, drop unread).
+func receive(peer_id: int, bytes: PackedByteArray) -> void:
+	var max_size := limit(peer_id)
+	if max_size <= 0:
+		return
+	if bytes.size() > max_size:
+		bad_packet(peer_id, true)
+		return
+	var msg := NetProtocol.unpack(bytes, max_size)
 	if msg.is_empty():
+		bad_packet(peer_id, false)
 		return
 	handle(peer_id, msg)
+
+
+## Override: the most bytes `peer_id` may send in its next packet, counting
+## it against any rate budget; 0 means drop it unread.
+func limit(_peer_id: int) -> int:
+	return 0
+
+
+## Override: `peer_id` sent a packet that was too big or not well formed.
+func bad_packet(_peer_id: int, _oversized: bool) -> void:
+	pass
 
 
 ## Override: one checked-for-shape packet from `peer_id`.

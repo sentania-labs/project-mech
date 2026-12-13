@@ -39,6 +39,7 @@ func test_joiner_scene_follows_host_state() -> void:
 	host.advance(3.0)
 	var sent: Array = []
 	scene.sink.send = func(m: Dictionary) -> void: sent.append(m)
+	client._conn_welcomed = true
 	client.handle(1, NetProtocol.unpack(NetProtocol.pack(NetProtocol.encode_state(host.battle))))
 	var t0: float = scene.runner.battle.time()
 	for i in 10:
@@ -67,13 +68,14 @@ func test_host_scene_takes_only_side_two_orders_from_joiner() -> void:
 	check(not (scene.runner is ReplicaRunner), "host runs the battle")
 	check(not scene.runner.running, "battle waits for the session to start")
 	h.joiner_id = 77
-	h._from_joiner(NetProtocol.order_move([4, 0], Vector3(10, 0, 10)))
-	check_eq(scene.runner.battle.units[4].order, SimUnit.Order.MOVE, "joiner's own unit moves")
-	check_eq(scene.runner.battle.units[0].order, SimUnit.Order.STOP, "host's unit untouched")
 	h._from_joiner({"t": "pause"})
 	check_eq(h.session.state, "lobby", "no pause before the battle starts")
 	h.session.joiner_joined(0.0)
 	h.session.start(0.0)
+	h._sync_runner()
+	h._from_joiner(NetProtocol.order_move([4, 0], Vector3(10, 0, 10)))
+	check_eq(scene.runner.battle.units[4].order, SimUnit.Order.MOVE, "joiner's own unit moves")
+	check_eq(scene.runner.battle.units[0].order, SimUnit.Order.STOP, "host's unit untouched")
 	h._from_joiner({"t": "pause"})
 	check_eq([h.session.state, h.session.by], ["paused", 2], "joiner paused")
 	h.joiner_id = 0

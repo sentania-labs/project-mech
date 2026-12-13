@@ -10,7 +10,12 @@ var state_period := 1.0 / NetProtocol.STATE_RATE
 var has_state := false
 ## Packets dropped because a check failed.
 var rejected := 0
+## Packets dropped because they were older than one already applied (a
+## late snapshot, a repeated events batch).
+var stale := 0
 var _since := 0.0
+var _last_state_step := -1
+var _last_event_step := -1
 
 
 func setup(seed_value: int, _sides_on_auto: Array[int], ground_provider: Object = null) -> bool:
@@ -38,6 +43,10 @@ func alpha() -> float:
 func apply_state(msg: Dictionary) -> bool:
 	if battle == null:
 		return false
+	var step: Variant = msg.get("step")
+	if step is int and step < _last_state_step:
+		stale += 1
+		return false
 	# Ease on from where the units are drawn now.
 	var drawn_xz := {}
 	var drawn_heading := {}
@@ -55,6 +64,7 @@ func apply_state(msg: Dictionary) -> bool:
 	else:
 		_snapshot()
 	has_state = true
+	_last_state_step = battle.step_count
 	_since = 0.0
 	return true
 
@@ -69,12 +79,26 @@ func apply_events(msg: Dictionary) -> bool:
 		rejected += 1
 		push_warning("LAN: events packet dropped")
 		return false
-	battle.step_count = d.step
-	battle.elapsed = d.time
+	if int(d.step) <= _last_event_step:
+		stale += 1
+		return false
+	_last_event_step = d.step
 	for s in d.shots:
 		battle.shots.append(s)
+	# Never more shots in flight than a state packet may carry.
+	if battle.shots.size() > NetProtocol.MAX_SHOTS:
+		battle.shots = battle.shots.slice(battle.shots.size() - NetProtocol.MAX_SHOTS)
 	if not (d.events as Array).is_empty():
+		# Snapshots come on their own channel and may be ahead of or behind
+		# these events: show the events at their own step, then keep the
+		# later clock.
+		var keep_step := battle.step_count
+		var keep_time := battle.elapsed
+		battle.step_count = d.step
+		battle.elapsed = d.time
 		stepped.emit(d.events)
+		battle.step_count = maxi(keep_step, d.step)
+		battle.elapsed = maxf(keep_time, d.time)
 	return true
 
 

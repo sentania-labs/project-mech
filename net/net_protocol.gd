@@ -1,21 +1,35 @@
 class_name NetProtocol
 extends RefCounted
 ## The LAN wire format and its checks. Everything here is plain data: no
-## nodes, no sockets. Every packet is one Dictionary packed with var_to_bytes
-## (never with objects) and is checked field by field on arrival. Anything
-## that fails a check is dropped whole.
+## nodes, no sockets. Every packet is one Dictionary encoded with NetCodec
+## and is checked field by field on arrival. Anything that fails a check is
+## dropped whole.
 ##
 ## Packets (key "t" names the type):
-##   joiner -> host: hello, order, pause, resume, bye
-##   host -> joiner: welcome, reject, start, state, events, result, session, bye
+##   joiner -> host: hello, prove, order, pause, resume, bye
+##   host -> joiner: welcome, challenge, reject, start, state, events, result,
+##                   session, bye
+##
+## Taking a seat back uses the session token as a shared key and never sends
+## it: the joiner says hello with a fresh nonce, the host answers with its
+## own nonce and an HMAC proving it holds the token, the joiner checks that
+## and answers with an HMAC over both nonces. Only the first welcome in the
+## lobby carries the token.
 
 const DEFAULT_PORT := 24860
 ## UDP port the host announces itself on.
 const DISCOVERY_PORT := 24861
 ## Bump when the packets change.
 const PROTOCOL := 1
-## No packet in either direction is bigger than this.
+## No packet from the host is bigger than this.
 const MAX_PACKET := 65536
+## No packet from the joiner is bigger than this (orders are small).
+const MAX_JOINER_PACKET := 1024
+## A peer that has not been let in yet may send only this much per packet.
+const MAX_HELLO_PACKET := 512
+## Battle clock bounds a state or events packet may carry.
+const MAX_TIME := 3600.0
+const MAX_STEP := 108000
 ## Host sends battle state this many times a second.
 const STATE_RATE := 10
 const MAX_UNITS := 16
@@ -25,9 +39,13 @@ const MAX_EVENTS := 512
 const MAX_ORDER_UNITS := 8
 const MAX_TEXT := 64
 const TOKEN_LENGTH := 32
+const NONCE_LENGTH := 32
 
 const ORDER_KINDS: Array[String] = ["move", "attack", "stop"]
 const SESSION_STATES: Array[String] = ["lobby", "running", "countdown", "paused", "dropped", "over"]
+## Folders whose files make up the game a peer runs: battle rules, wire
+## format, battle glue and data. A difference in any of them refuses a join.
+const CODE_FOLDERS: Array[String] = ["res://sim", "res://net", "res://game", "res://data"]
 const RESULT_REASONS: Array[String] = ["side destroyed", "both sides destroyed", "no working weapons left",
 	"time limit", "side two disconnected"]
 
@@ -59,18 +77,18 @@ const UNIT_FIXED := 26
 # --- packing -----------------------------------------------------------
 
 static func pack(msg: Dictionary) -> PackedByteArray:
-	return var_to_bytes(msg)
+	return NetCodec.encode(msg)
 
 
-## The Dictionary in `bytes`, or {} if it is too big, not a Dictionary, or
-## has no string "t". Never decodes objects.
-static func unpack(bytes: PackedByteArray) -> Dictionary:
-	if bytes.size() == 0 or bytes.size() > MAX_PACKET:
+## The Dictionary in `bytes`, or {} if it is bigger than `max_size`, not
+## well formed, not a Dictionary, or has no text "t".
+static func unpack(bytes: PackedByteArray, max_size: int = MAX_PACKET) -> Dictionary:
+	if bytes.size() == 0 or bytes.size() > max_size:
 		return {}
-	var v: Variant = bytes_to_var(bytes)
-	if not v is Dictionary:
+	var r := NetCodec.decode(bytes)
+	if not r[0] or not r[1] is Dictionary:
 		return {}
-	var d: Dictionary = v
+	var d: Dictionary = r[1]
 	if not d.get("t") is String or d.size() > 16:
 		return {}
 	return d
@@ -78,7 +96,8 @@ static func unpack(bytes: PackedByteArray) -> Dictionary:
 
 # --- identity ----------------------------------------------------------
 
-## Game version: protocol, engine and the project's own version setting.
+## Game version: protocol, engine and the project's version setting
+## (application/config/version, which the release tag must match).
 static func game_version() -> String:
 	return "p%d/%s/%s" % [PROTOCOL, Engine.get_version_info().string,
 		str(ProjectSettings.get_setting("application/config/version", ""))]
@@ -105,14 +124,80 @@ static func data_hash(data_dir: String = "res://data") -> String:
 	return ctx.finish().hex_encode()
 
 
+## SHA-256 of every file under `folders` (recursively, sorted, paths and
+## bytes; .uid and .import files left out). Two builds that differ in battle
+## rules, wire format or glue get different hashes. An exported build holds
+## its scripts in another form than the editor, so an export and an editor
+## run of the same commit also differ.
+static func code_hash(folders: Array[String] = CODE_FOLDERS) -> String:
+	var files: Array[String] = []
+	for f in folders:
+		_list_files(f, files, 0)
+	files.sort()
+	var ctx := HashingContext.new()
+	ctx.start(HashingContext.HASH_SHA256)
+	for path in files:
+		ctx.update((path + "\n").to_utf8_buffer())
+		ctx.update(FileAccess.get_file_as_bytes(path))
+	return ctx.finish().hex_encode()
+
+
+static func _list_files(dir_path: String, out: Array[String], depth: int) -> void:
+	var dir := DirAccess.open(dir_path)
+	if dir == null or depth > 6:
+		return
+	for n in dir.get_files():
+		if n.ends_with(".uid") or n.ends_with(".import"):
+			continue
+		out.append(dir_path.path_join(n))
+	for d in dir.get_directories():
+		_list_files(dir_path.path_join(d), out, depth + 1)
+
+
 static func new_token() -> String:
 	return Crypto.new().generate_random_bytes(TOKEN_LENGTH / 2).hex_encode()
 
 
+static func new_nonce() -> String:
+	return Crypto.new().generate_random_bytes(NONCE_LENGTH / 2).hex_encode()
+
+
 static func is_token(v: Variant) -> bool:
-	if not v is String or (v as String).length() != TOKEN_LENGTH:
+	return _is_hex(v, TOKEN_LENGTH)
+
+
+static func is_nonce(v: Variant) -> bool:
+	return _is_hex(v, NONCE_LENGTH)
+
+
+static func _is_hex(v: Variant, length: int) -> bool:
+	if not v is String or (v as String).length() != length:
 		return false
 	return (v as String).is_valid_hex_number(false)
+
+
+## HMAC-SHA256 with the session token as key, hex. `role` is "host" or
+## "join" so one side's proof is never valid as the other's.
+static func proof(token: String, role: String, first_nonce: String, second_nonce: String) -> String:
+	var msg := ("%s|%s|%s" % [role, first_nonce, second_nonce]).to_ascii_buffer()
+	return Crypto.new().hmac_digest(HashingContext.HASH_SHA256, token.to_ascii_buffer(), msg).hex_encode()
+
+
+## The host's proof for the joiner: it holds the token.
+static func host_proof(token: String, cnonce: String, hnonce: String) -> String:
+	return proof(token, "host", cnonce, hnonce)
+
+
+## The joiner's proof for the host: it holds the token.
+static func join_proof(token: String, cnonce: String, hnonce: String) -> String:
+	return proof(token, "join", hnonce, cnonce)
+
+
+## True if `got` equals `want` (both hex text), compared in constant time.
+static func proof_matches(got: Variant, want: String) -> bool:
+	if not _is_hex(got, want.length()):
+		return false
+	return Crypto.new().constant_time_compare((got as String).to_ascii_buffer(), want.to_ascii_buffer())
 
 
 ## A short string safe to show: only printable ASCII, at most MAX_TEXT long.
@@ -130,22 +215,25 @@ static func clean_text(v: Variant) -> String:
 
 # --- hello -------------------------------------------------------------
 
-static func hello(token: String) -> Dictionary:
-	return {"t": "hello", "version": game_version(), "data": data_hash(), "token": token}
+## `rejoin`: asking for a seat back (proved with the token after a
+## challenge); otherwise a new player in the lobby.
+static func hello(rejoin: bool, cnonce: String) -> Dictionary:
+	return {"t": "hello", "version": game_version(), "data": data_hash(), "code": code_hash(),
+		"rejoin": rejoin, "nonce": cnonce}
 
 
-## Why the host refuses hello `msg` ("" means accept). `token` is "" for a
-## new player or must be a well-formed token.
-static func hello_error(msg: Dictionary, version: String, hash: String) -> String:
+## Why the host refuses hello `msg` ("" means go on).
+static func hello_error(msg: Dictionary, version: String, data: String, code: String) -> String:
 	if msg.get("t") != "hello":
 		return "bad hello"
 	if msg.get("version") != version:
 		return "different game version (host %s)" % version
-	if msg.get("data") != hash:
+	if msg.get("data") != data:
 		return "different data files"
-	var token: Variant = msg.get("token", "")
-	if not (token is String and (token == "" or is_token(token))):
-		return "bad token"
+	if msg.get("code") != code:
+		return "different game build"
+	if not msg.get("rejoin") is bool or not is_nonce(msg.get("nonce")):
+		return "bad hello"
 	return ""
 
 
@@ -251,7 +339,7 @@ static func apply_state(msg: Dictionary, battle: Battle) -> String:
 		return "not a state packet"
 	var step: Variant = msg.get("step")
 	var time: Variant = msg.get("time")
-	if not step is int or step < 0 or not _finite(time) or time < 0.0:
+	if not step is int or step < 0 or step > MAX_STEP or not _finite(time) or time < 0.0 or time > MAX_TIME:
 		return "bad step or time"
 	var units: Variant = msg.get("units")
 	if not units is Array or (units as Array).size() != battle.units.size() or battle.units.size() > MAX_UNITS:
@@ -262,7 +350,7 @@ static func apply_state(msg: Dictionary, battle: Battle) -> String:
 		return "bad shots"
 	# Check everything before changing anything.
 	for i in battle.units.size():
-		var err := _unit_error(units[i], battle.units[i])
+		var err := _unit_error(units[i], battle.units[i], battle.units.size())
 		if err != "":
 			return "unit %d: %s" % [i, err]
 	var new_shots: Array[Dictionary] = []
@@ -280,7 +368,7 @@ static func apply_state(msg: Dictionary, battle: Battle) -> String:
 	return ""
 
 
-static func _unit_error(v: Variant, u: SimUnit) -> String:
+static func _unit_error(v: Variant, u: SimUnit, unit_count: int) -> String:
 	if not v is PackedFloat64Array:
 		return "not a number list"
 	var a: PackedFloat64Array = v
@@ -293,7 +381,7 @@ static func _unit_error(v: Variant, u: SimUnit) -> String:
 		return "position out of range"
 	if absf(a[3]) > TAU or a[4] < 0.0 or a[4] > 1000.0:
 		return "heading or speed"
-	if a[5] not in [0.0, 1.0, 2.0] or a[8] != floorf(a[8]) or a[8] < -1.0 or a[8] >= MAX_UNITS:
+	if a[5] not in [0.0, 1.0, 2.0] or a[8] != floorf(a[8]) or a[8] < -1.0 or a[8] >= unit_count:
 		return "order"
 	if a[9] not in [0.0, 1.0] or a[12] not in [0.0, 1.0] or a[10] != floorf(a[10]) or a[10] < 0.0 or a[10] > 63.0:
 		return "flags"
@@ -390,7 +478,7 @@ static func decode_events(msg: Dictionary, battle: Battle) -> Dictionary:
 	var time: Variant = msg.get("time")
 	var raw: Variant = msg.get("events")
 	var shots: Variant = msg.get("shots")
-	if not step is int or step < 0 or not _finite(time) or time < 0.0:
+	if not step is int or step < 0 or step > MAX_STEP or not _finite(time) or time < 0.0 or time > MAX_TIME:
 		return {}
 	if not raw is Array or (raw as Array).size() > MAX_EVENTS:
 		return {}
@@ -457,6 +545,12 @@ static func _event(v: Variant, battle: Battle) -> Dictionary:
 		return {}
 	if out.has("flight_time") and (out.flight_time < 0.0 or out.flight_time > 600.0):
 		return {}
+	if out.has("distance") and (out.distance < 0.0 or out.distance > 1.0e5):
+		return {}
+	if out.has("chance") and (out.chance < 0.0 or out.chance > 1.0):
+		return {}
+	if out.has("damage") and (out.damage < 0.0 or out.damage > 1.0e4):
+		return {}
 	return out
 
 
@@ -474,7 +568,7 @@ static func decode_result(msg: Dictionary) -> Dictionary:
 		return {}
 	var w: Variant = msg.get("winner")
 	var time: Variant = msg.get("time")
-	if not w is int or w < 0 or w > 2 or not _finite(time) or time < 0.0:
+	if not w is int or w < 0 or w > 2 or not _finite(time) or time < 0.0 or time > MAX_TIME:
 		return {}
 	var reason: Variant = msg.get("reason")
 	return {"winner": w, "reason": reason if reason is String and reason in RESULT_REASONS else "unknown",
@@ -496,6 +590,17 @@ static func decode_session(msg: Dictionary) -> Dictionary:
 		return {}
 	if not _finite(left) or left < 0.0 or left > 3600.0:
 		return {}
+	# Only combinations the host can be in: who paused, who dropped.
+	match String(state):
+		"paused":
+			if by == 0:
+				return {}
+		"dropped":
+			if by != 2:
+				return {}
+		_:
+			if by != 0:
+				return {}
 	return {"state": state, "by": by, "left": float(left)}
 
 

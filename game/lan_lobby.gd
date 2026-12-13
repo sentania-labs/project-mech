@@ -10,11 +10,12 @@ extends Control
 ##   --lan-host               host at once
 ##   --lan-join=ADDRESS       join ADDRESS at once
 ##   --lan-port=N             port (default 24860)
-##   --lan-token=TOKEN        joiner: take back a seat in a running battle
 ##   --lan-autostart          host: start as soon as the joiner is here
 ##   --lan-drop-timeout=S     host: seconds a dropped joiner has to return
 ##   --lan-status=PATH        write a JSON status file every quarter second
 ##   --lan-config=PATH        where the joiner remembers address and token
+##                            (a joiner with a token saved for that address
+##                            and port asks for its seat back)
 ##   --lan-test-move=U:X:Z    joiner: order unit U to X,Z on the first state
 ##                            (or attack:U:T, U = -1 for the whole squad)
 
@@ -23,6 +24,9 @@ const MENU_SCENE := "res://scenes/main_menu.tscn"
 
 var net: LanPeer = null
 var options := {}
+## Where the joiner's settings live, unless --lan-config says otherwise
+## (tests set it before the lobby is added to the tree).
+var config_path := LanClient.DEFAULT_CONFIG
 
 var _status: Label
 var _addresses: Label
@@ -31,14 +35,14 @@ var _host_button: Button
 var _connect_button: Button
 var _start_button: Button
 var _found_box: VBoxContainer
-var _found: Dictionary = {}  # "addr:port" -> true
+var _found: Dictionary = {}  # "addr:port" -> its button
 var _discovery: LanDiscovery
 var _config_path := LanClient.DEFAULT_CONFIG
 
 
 func _ready() -> void:
 	options = read_options(OS.get_cmdline_user_args())
-	_config_path = options.get("config", LanClient.DEFAULT_CONFIG)
+	_config_path = options.get("config", config_path)
 	_build()
 	if options.has("host"):
 		host_game()
@@ -50,6 +54,7 @@ func _ready() -> void:
 		_discovery.name = "Discovery"
 		add_child(_discovery)
 		_discovery.host_found.connect(_on_host_found)
+		_discovery.host_lost.connect(_on_host_lost)
 		_discovery.listen()
 
 
@@ -64,8 +69,6 @@ static func read_options(args: PackedStringArray) -> Dictionary:
 			out["join"] = a.trim_prefix("--lan-join=")
 		elif a.begins_with("--lan-port=") and a.trim_prefix("--lan-port=").is_valid_int():
 			out["port"] = clampi(int(a.trim_prefix("--lan-port=")), 1, 65535)
-		elif a.begins_with("--lan-token="):
-			out["token"] = a.trim_prefix("--lan-token=")
 		elif a.begins_with("--lan-drop-timeout=") and a.trim_prefix("--lan-drop-timeout=").is_valid_float():
 			out["drop_timeout"] = clampf(float(a.trim_prefix("--lan-drop-timeout=")), 1.0, 3600.0)
 		elif a.begins_with("--lan-status="):
@@ -109,7 +112,7 @@ func _build() -> void:
 	_address_edit.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_address_edit.custom_minimum_size = Vector2(0, 40)
 	_address_edit.max_length = 64
-	_address_edit.text = LanClient.load_config(_config_path).address
+	_address_edit.text = LanClient.address_text(LanClient.load_config(_config_path))
 	_address_edit.text_submitted.connect(func(_t: String) -> void: join_game())
 	row.add_child(_address_edit)
 	_connect_button = _button(row, "Connect", join_game)
@@ -198,8 +201,8 @@ func join_game() -> void:
 	var client := net as LanClient
 	# Take back our seat if this is the host we were last in a battle with.
 	var saved := LanClient.load_config(_config_path)
-	var token: String = options.get("token", "")
-	if token == "" and saved.address == address and saved.port == port:
+	var token := ""
+	if saved.address == address and saved.port == port:
 		token = saved.token
 	client.join(address, port, token)
 	_refresh()
@@ -207,13 +210,19 @@ func join_game() -> void:
 
 func _on_host_found(address: String, port: int) -> void:
 	var key := "%s:%d" % [address, port]
-	if _found.has(key) or _found.size() >= 8:
+	if _found.has(key):
 		return
-	_found[key] = true
 	var shown := address if port == NetProtocol.DEFAULT_PORT else key
-	_button(_found_box, "Host found: %s" % shown, func() -> void:
+	_found[key] = _button(_found_box, "Host found: %s" % shown, func() -> void:
 		_address_edit.text = shown
 		join_game())
+
+
+func _on_host_lost(address: String, port: int) -> void:
+	var key := "%s:%d" % [address, port]
+	if _found.has(key):
+		(_found[key] as Node).queue_free()
+		_found.erase(key)
 
 
 func _refresh() -> void:
