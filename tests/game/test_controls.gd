@@ -119,6 +119,156 @@ func test_zoom_limits_and_plus_minus_keys() -> void:
 	_free(rig)
 
 
+## REVIEW-correctness #3: the wheel and +/- keys must zoom about the cursor
+## position they arrive with, not the view centre, and the anchor must be the
+## terrain surface the player sees, not the y = 0 plane.
+func test_wheel_and_keys_zoom_about_their_cursor_on_terrain() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var rig := await _make_rig(tree, Vector2.ZERO, 80.0, 42.0)
+	# Raised ground, 6 m up: a y=0-plane anchor under the cursor lands far
+	# short of the terrain, so the two anchors disagree by tens of metres.
+	rig.ground = RaisedGround.new()
+	rig.set_focus(Vector2.ZERO)
+	rig.set_zoom_distance(80.0)
+	rig.set_pitch_deg(42.0)
+	await tree.process_frame
+	var cursor := Vector2(920.0, 300.0)
+	var anchor_before: Vector2 = rig.call("_anchor_point", cursor)
+	check(anchor_before != Vector2.INF, "anchor found under the cursor")
+	# The old y=0 plane projection of the same pixel:
+	var cam := rig.camera
+	var dir: Vector3 = cam.project_ray_normal(cursor)
+	var origin: Vector3 = cam.project_ray_origin(cursor)
+	var plane_t := float(cam.global_position.y) / -dir.y
+	var plane_anchor := Vector2(origin.x + dir.x * plane_t, origin.z + dir.z * plane_t)
+	check(anchor_before.distance_to(plane_anchor) > 5.0,
+		"the anchor sits on the raised ground, not the y=0 plane (plane %s vs terrain %s)" %
+		[str(plane_anchor), str(anchor_before)])
+	var focus_before := Vector2(rig.position.x, rig.position.z)
+	rig.handle_input(_mouse_button(cursor, MOUSE_BUTTON_WHEEL_UP, true))
+	await tree.process_frame
+	check(rig.zoom_distance < 80.0, "wheel zoomed in (%.1f)" % rig.zoom_distance)
+	check(Vector2(rig.position.x, rig.position.z).distance_to(focus_before) > 0.5,
+		"the focus moved toward the cursor (zoom is not about the centre)")
+	var anchor_after: Vector2 = rig.call("_anchor_point", cursor)
+	check(anchor_after != Vector2.INF and anchor_after.distance_to(anchor_before) < 2.0,
+		"the terrain point stayed under the cursor (moved %.2f m)" % anchor_after.distance_to(anchor_before))
+
+	# +/- keys zoom about the tracked cursor too.
+	rig.track_mouse_position(cursor)
+	var focus2 := Vector2(rig.position.x, rig.position.z)
+	rig.handle_input(_key_event(KEY_KP_ADD, true))
+	await tree.process_frame
+	check(rig.zoom_distance < 80.0, "numpad + zooms in (%.1f)" % rig.zoom_distance)
+	check(Vector2(rig.position.x, rig.position.z).distance_to(focus2) > 0.5,
+		"+ key zoomed about the tracked cursor")
+	_free(rig)
+
+
+## Ground stand-in raised 6 m above y = 0 (raised terrain).
+class RaisedGround extends RefCounted:
+	func height_at(_x: float, _z: float) -> float:
+		return 6.0
+	func slope_at(_x: float, _z: float) -> float:
+		return 0.0
+	func water_depth_at(_x: float, _z: float) -> float:
+		return 0.0
+
+
+## REVIEW-correctness #7: at the player's closest zoom a centred mech shows
+## fully (no crop into it), and at the player's farthest zoom most of the
+## map is above the command bar. Measured through the real limits the battle
+## scene sets (min 30, max 400), not through overrides.
+func test_player_zoom_limits_frame_a_mech_and_the_map() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.size = Vector2i(1280, 720)
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	tree.root.add_child(scene)
+	scene.start()
+	await tree.process_frame
+	var rig: CameraRig = scene.command_screen.camera_rig
+	var cam: Camera3D = rig.camera
+	var bar_top: float = 720.0 - scene.command_screen.command_bar.get_current_bar_height(Vector2(1280, 720))
+
+	# Closest zoom, focus on the tallest mech: its top must be on screen.
+	var tallest: SimUnit = null
+	for u in scene.runner.battle.units:
+		var d: MechDisplay = scene.displays[u.id]
+		if tallest == null or d.height > scene.displays[tallest.id].height:
+			tallest = u
+	rig.set_pitch_deg(scene.SPAWN_PITCH)
+	rig.set_zoom_distance(rig.min_zoom)
+	rig.set_focus(Vector2(tallest.position.x, tallest.position.y))
+	await tree.process_frame
+	rig.set_zoom_distance(rig.min_zoom)
+	rig.set_focus(Vector2(tallest.position.x, tallest.position.y))
+	await tree.process_frame
+	var d_top: MechDisplay = scene.displays[tallest.id]
+	var foot := cam.unproject_position(Vector3(tallest.position.x, 0.0, tallest.position.y))
+	var top := cam.unproject_position(Vector3(tallest.position.x, d_top.height, tallest.position.y))
+	check(top.y >= 0.0 and foot.y <= 720.0,
+		"a centred mech at min zoom (%.0f m) fits on screen: foot %.0f, top %.0f" % [rig.min_zoom, foot.y, top.y])
+
+	# Farthest zoom: most of the 1000 m battlefield square shows above the
+	# command bar (the map is 500 m half-extent).
+	rig.set_focus(Vector2.ZERO)
+	rig.set_pitch_deg(scene.SPAWN_PITCH)
+	rig.set_zoom_distance(rig.max_zoom)
+	await tree.process_frame
+	rig.set_zoom_distance(rig.max_zoom)
+	rig.set_focus(Vector2.ZERO)
+	await tree.process_frame
+	var samples := 0
+	var above := 0
+	for i in 40:
+		for j in 40:
+			var x := -500.0 + float(i) / 39.0 * 1000.0
+			var z := -500.0 + float(j) / 39.0 * 1000.0
+			var p := Vector3(x, 0.0, z)
+			if cam.is_position_behind(p):
+				samples += 1
+				continue
+			samples += 1
+			var s := cam.unproject_position(p)
+			if s.x >= 0.0 and s.x <= 1280.0 and s.y >= 0.0 and s.y <= bar_top:
+				above += 1
+	check(float(above) / float(samples) > 0.6,
+		"far view (%.0f m) shows %d/%d map samples above the bar" % [rig.max_zoom, above, samples])
+	_free(scene)
+
+
+## REVIEW-correctness #4: at max zoom the terrain the player can see must
+## still take ground-pick orders (the 520 m picking limit left the far
+## ground unpickable).
+func test_far_view_ground_is_pickable_for_orders() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.size = Vector2i(1280, 720)
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	tree.root.add_child(scene)
+	scene.start()
+	scene.runner.running = false
+	await tree.process_frame
+	var rig: CameraRig = scene.command_screen.camera_rig
+	rig.set_focus(Vector2.ZERO)
+	rig.set_pitch_deg(scene.SPAWN_PITCH)
+	rig.set_zoom_distance(rig.max_zoom)
+	await tree.process_frame
+	rig.set_zoom_distance(rig.max_zoom)
+	rig.set_focus(Vector2.ZERO)
+	await tree.process_frame
+	# Terrain at XZ (0, -150) is visible from the far view; projecting it
+	# must succeed (the review measured null there at the old 520 m limit).
+	var p := Vector3(0.0, float(scene.runner.ground.height_at(0.0, -150.0)), -150.0)
+	var hit = scene.command_screen.project_screen_to_ground(scene.command_screen.camera_rig.camera.unproject_position(p))
+	check(hit is Vector3, "far ground under (0, -150) projects (got %s)" % str(hit))
+	if hit is Vector3:
+		check(Vector2(hit.x, hit.z).distance_to(Vector2(p.x, p.z)) < 20.0,
+			"the projection lands near where that ground is (%s)" % str(hit))
+	_free(scene)
+
+
 func test_close_view_fills_a_third_of_the_screen() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var rig := await _make_rig(tree, Vector2.ZERO, 42.0, 40.0)
@@ -191,7 +341,7 @@ func test_battle_scene_pause_and_speed_keys() -> void:
 	check(scene.handle_key(KEY_SPACE), "Space handled")
 	check(scene.runner.paused, "battle paused")
 	check(scene.command_screen.pause_overlay.visible, "PAUSED label shows")
-	check_eq(scene.command_screen.command_bar.get_speed_text(), "PAUSED", "bar shows PAUSED")
+	check_eq(scene.command_screen.command_bar.get_speed_text(), "PAUSED (x1.00)", "bar shows PAUSED with the resumed speed")
 
 	# The battle clock is frozen but the screen keeps running.
 	var t0: float = scene.runner.battle.time()
@@ -212,8 +362,8 @@ func test_battle_scene_pause_and_speed_keys() -> void:
 	check(not scene.handle_key(KEY_2), "plain 2 stays squad selection")
 	check(scene.handle_key(KEY_1, true), "Shift+1 handled")
 	check_eq(scene.runner.speed_scale, 0.5, "Shift+1 = half speed")
-	check_eq(scene.command_screen.command_bar.get_speed_text(), "PAUSED",
-		"bar keeps PAUSED while paused, even at half speed")
+	check_eq(scene.command_screen.command_bar.get_speed_text(), "PAUSED (x0.50)",
+		"bar keeps PAUSED while paused, with the half speed it resumes at")
 	check(scene.handle_key(KEY_3, true), "Shift+3 handled")
 	check_eq(scene.runner.speed_scale, 2.0, "Shift+3 = double speed")
 
@@ -262,6 +412,87 @@ func test_speed_scales_the_runner_clock() -> void:
 	runner._process(Battle.DT * 2.0)
 	check_eq(runner.battle.step_count, 1, "x0.5 speed: two DT of frame time stepped one battle step")
 	runner.free()
+
+
+## REVIEW-correctness #1: visual timers (weapon effects, falling wreckage,
+## walkers) age on the battle's clock, not frame time. A paused battle
+## freezes them; x2 runs them at double; the frame cap clamps them so a
+## missile can never outrun the simulation.
+func test_display_timers_follow_the_battle_clock() -> void:
+	var runner := BattleRunner.new()
+	var sides: Array[int] = [1, 2]
+	runner.setup(5, sides, TerrainGround.new())
+	runner.running = true
+	var deltas: Array[float] = []
+	runner.clock_delta.connect(func(d: float) -> void: deltas.append(d))
+
+	# Paused: no battle time, no display time.
+	var before := runner.battle.time()
+	runner.paused = true
+	runner._process(1.0)
+	check_eq(runner.battle.time(), before, "paused: battle frozen")
+	check(not deltas.is_empty() and deltas[deltas.size() - 1] == 0.0, "paused: clock_delta 0")
+	deltas.clear()
+
+	# x2: 0.2 s of frame time carries at most the 6-step cap of battle time
+	# (0.2 s), which is exactly what the display gets.
+	runner.paused = false
+	runner.speed_scale = 2.0
+	runner._process(0.2)
+	check(not deltas.is_empty(), "resumed: clock_delta emitted")
+	var last: float = deltas[deltas.size() - 1]
+	check(last > 0.0 and last <= Battle.DT * 6.0 + 1e-6,
+		"x2: display delta %s clamped to the frame cap" % str(last))
+
+	# A long stall cannot push display time past the steps taken.
+	deltas.clear()
+	runner._process(3.0)
+	last = deltas[deltas.size() - 1]
+	check(last <= Battle.DT * 6.0 + 1e-6,
+		"a 3 s stall fed at most the cap to the display (%s)" % str(last))
+	runner.free()
+
+	# The scene wires the deltas into effects, walkers and wreckage. One
+	# effect item, then a paused frame: it must not age.
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	(Engine.get_main_loop() as SceneTree).root.add_child(scene)
+	scene.start()
+	scene.runner.running = true
+	scene.runner.paused = true
+	var uid: int = scene.view.get_squad_ids()[0]
+	var target: int = -1
+	for u in scene.runner.battle.units:
+		if u.side == 2:
+			target = u.id
+			break
+	var events: Array[Dictionary] = []
+	events.append({"type": "weapon_fired", "unit": uid, "target": target, "mount": 0,
+		"weapon": String(scene.runner.battle.get_unit(uid).weapons[0].weapon_id),
+		"shots": 1, "travel_time": 1.0})
+	scene.effects.on_events(events)
+	var items_before: int = scene.effects.active_count()
+	check(items_before > 0, "an in-flight round was spawned")
+	var age_before: float = scene.effects._items[0].age
+	# A falling part hangs in the air while paused (take() reparents the
+	# stub, so it never needs its own add_child).
+	var faller := FallingPart.new()
+	scene.wreck_root.add_child(faller)
+	var stub := Node3D.new()
+	faller.take(stub, Transform3D(Basis.IDENTITY, Vector3(0.0, 30.0, 0.0)),
+		scene.runner.ground, Vector3.ZERO, Vector3.ZERO)
+	var y_paused := faller.global_position.y
+	scene.runner._process(0.5)
+	check_eq(scene.effects._items[0].age, age_before, "paused: the effect did not age")
+	check_eq(faller.global_position.y, y_paused, "paused: the wreckage does not fall")
+	scene.runner.paused = false
+	scene.runner._process(0.5)
+	check(scene.effects._items[0].age > age_before if scene.effects.active_count() > 0 else true,
+		"resumed: the effect aged on the battle clock")
+	scene.runner.speed_scale = 2.0
+	scene.runner._process(0.5)
+	check(faller.global_position.y < y_paused, "x2: the wreckage falls on the battle clock")
+	_free(scene)
 
 
 # --- Pause and speed in a LAN game ------------------------------------------
@@ -345,6 +576,35 @@ func test_lan_joiner_space_asks_the_host_and_speed_is_refused() -> void:
 	_free(scene)
 
 
+## REVIEW-correctness #6: the minimap confirms only orders that land. On a
+## paused host session the gate discards the order, and the bar must say it
+## was refused, not that it went through.
+func test_lan_minimap_order_refused_while_paused() -> void:
+	var host := LanHost.new()
+	host.seed_value = 7
+	host.send_hook = func(_m: Dictionary, _peer: int, _unreliable: bool) -> void:
+		pass
+	var scene := _battle_with_lan(host)
+	host.session.joiner_joined(0.0)
+	host.session.start(0.0)
+	host._sync_runner()
+	var tree := Engine.get_main_loop() as SceneTree
+	await tree.process_frame
+	var uid: int = scene.view.get_squad_ids()[0]
+	scene.command_screen.select_units([uid])
+	# Pause: the session gate closes.
+	scene.handle_key(KEY_SPACE)
+	check_eq(host.session.state, "paused", "session paused")
+	var before: Vector2 = host.runner.battle.get_unit(uid).order_point
+	await tree.process_frame
+	scene._on_minimap_order(Vector2(123.0, -87.0))
+	var text: String = scene.command_screen.command_bar.get_last_order_text()
+	check(text.contains("REFUSED"), "the bar says the order was refused (%s)" % text)
+	check(host.runner.battle.get_unit(uid).order_point == before,
+		"the unit kept its old order")
+	_free(scene)
+
+
 func test_lan_host_speed_is_refused() -> void:
 	var host := LanHost.new()
 	host.seed_value = 7
@@ -361,7 +621,187 @@ func test_lan_host_speed_is_refused() -> void:
 	_free(scene)
 
 
+## REVIEW-correctness #2: a paused LAN session freezes every visual timer,
+## host and joiner alike. The host's runner.running goes false (its
+## clock_delta emits 0); the joiner's replica stops easing on real time.
+func test_lan_pause_freezes_display_timers_on_both_sides() -> void:
+	# Host.
+	var host := LanHost.new()
+	host.seed_value = 7
+	host.send_hook = func(_m: Dictionary, _peer: int, _unreliable: bool) -> void:
+		pass
+	var hscene := _battle_with_lan(host)
+	host.session.joiner_joined(0.0)
+	host.session.start(0.0)
+	host._sync_runner()
+	var deltas: Array[float] = []
+	host.runner.clock_delta.connect(func(d: float) -> void: deltas.append(d))
+	# The battle steps once, then the session pauses mid-swing.
+	host.runner._process(0.1)
+	check_eq(host.session.state, "running", "running before Space")
+	hscene.handle_key(KEY_SPACE)
+	check_eq(host.session.state, "paused", "session paused")
+	var steps := host.runner.battle.step_count
+	host.runner._process(1.0)
+	hscene._process(0.1)
+	check_eq(host.runner.battle.step_count, steps, "host battle frozen")
+	check(not deltas.is_empty() and deltas[deltas.size() - 1] == 0.0, "host display clock frozen")
+
+	# Joiner: the replica eases toward the latest state over one state
+	# period; while the session is paused it must not advance.
+	var client := LanClient.new()
+	client.seed_value = 7
+	client._conn_welcomed = true
+	client.send_hook = func(_m: Dictionary, _peer: int, _unreliable: bool) -> void:
+		pass
+	var jscene := _battle_with_lan(client)
+	check(jscene.runner is ReplicaRunner, "joiner runs a replica")
+	client.link.connected(0.0)
+	# The host battle with its units a step apart, sent as two state
+	# packets: the replica eases from the first toward the second over one
+	# state period. The unit is given a move order first; walking starts
+	# slow, so it takes many steps before the packets differ.
+	var r := BattleRunner.new()
+	r.setup(7, [], TerrainGround.new())
+	r.running = false
+	var u4: SimUnit = r.battle.units[4]
+	r.battle.order_move(u4, u4.position + Vector2(0.0, -60.0))
+	for i in 60:
+		r.step_once()
+	var old_msg := NetProtocol.encode_state(r.battle)
+	client.handle(1, NetProtocol.unpack(NetProtocol.pack(old_msg)))
+	check_eq(jscene.runner.rejected, 0, "first state accepted")
+	for i in 6:
+		r.step_once()
+	var new_msg := NetProtocol.encode_state(r.battle)
+	client.handle(1, NetProtocol.unpack(NetProtocol.pack(new_msg)))
+	check_eq(jscene.runner.rejected, 0, "second state accepted")
+	var prev_pos: PackedFloat64Array = old_msg["units"][4]
+	var new_pos: PackedFloat64Array = new_msg["units"][4]
+	check(Vector2(new_pos[0], new_pos[1]).distance_to(Vector2(prev_pos[0], prev_pos[1])) > 1.0,
+		"the two states differ by more than the ease tolerance")
+	# Partway through the ease: moving, but not yet there.
+	jscene.runner._process(jscene.runner.state_period * 0.5)
+	var mid: Vector2 = jscene.runner.display_xz(jscene.runner.battle.units[4])
+	check(mid.distance_to(Vector2(new_pos[0], new_pos[1])) > 0.05,
+		"the replica is easing toward the latest state")
+	client.handle(1, {"t": "session", "state": "paused", "by": 1, "left": 0.0})
+	var frozen: Vector2 = jscene.runner.display_xz(jscene.runner.battle.units[4])
+	for i in 10:
+		jscene.runner._process(0.05)
+	check_eq(jscene.runner.display_xz(jscene.runner.battle.units[4]), frozen,
+		"joiner: the replica holds still while the session is paused")
+	client.handle(1, {"t": "session", "state": "running", "by": 0, "left": 0.0})
+	for i in 10:
+		jscene.runner._process(0.05)
+	check(jscene.runner.display_xz(jscene.runner.battle.units[4]).distance_to(frozen) > 1e-6,
+		"joiner: the replica eases again once running")
+	_free(hscene)
+	_free(jscene)
+
+
+## A small host battle with unit `id` given a move order, for state packets.
+func _host_battle_with_move(id: int) -> Battle:
+	var r := BattleRunner.new()
+	r.setup(7, [], TerrainGround.new())
+	r.running = false
+	var u: SimUnit = r.battle.units[id]
+	r.battle.order_move(u, u.position + Vector2(0.0, -60.0))
+	r.advance(1.0)
+	var b := r.battle
+	r.free()
+	return b
+
+
+## REVIEW-correctness #5: Shift+1/2/3 are speed keys, so they must not also
+## toggle squad selection: the selection stays as it was. (Outside a LAN
+## game Shift+4 still adds/toggles slot 4 through CommandScreen.)
+func test_shift_speed_keys_do_not_change_selection() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	tree.root.add_child(scene)
+	scene.start()
+	await tree.process_frame
+	var squad: Array = scene.view.get_squad_ids()
+	# Select slot 4 through the real input path.
+	scene.command_screen.handle_input(_key_event(KEY_4))
+	check_eq(scene.command_screen.get_selected_ids(), [squad[3]], "slot 4 selected")
+	# Shift+1 sets half speed and leaves slot 4 selected.
+	check(scene.handle_key(KEY_1, true), "Shift+1 handled")
+	check_eq(scene.runner.speed_scale, 0.5, "half speed")
+	check_eq(scene.command_screen.get_selected_ids(), [squad[3]],
+		"Shift+1 did not add slot 1 to the selection")
+	check(scene.handle_key(KEY_3, true), "Shift+3 handled")
+	check_eq(scene.command_screen.get_selected_ids(), [squad[3]],
+		"Shift+3 did not touch the selection either")
+	# Plain 1 still selects slot 1 through CommandScreen.
+	check(not scene.handle_key(KEY_1), "plain 1 left to the screen")
+	scene.command_screen.handle_input(_key_event(KEY_1))
+	check_eq(scene.command_screen.get_selected_ids(), [squad[0]], "plain 1 selects slot 1")
+	_free(scene)
+
+
+## REVIEW-correctness #10: the minimap's actionable area matches what the
+## camera and the order sink can reach: clicks land on the ground the
+## minimap shows, not on a clamped point a long way off.
+func test_minimap_clicks_reach_where_the_map_shows() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.size = Vector2i(1280, 720)
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	tree.root.add_child(scene)
+	scene.start()
+	scene.runner.running = false
+	await tree.process_frame
+	var minimap: Minimap = scene._minimap
+	var rig: CameraRig = scene.command_screen.camera_rig
+
+	# A point near the map edge (the review's XZ 495, 0): the camera goes to
+	# the clicked point clamped by its own bounds, and the order text reports
+	# the world point actually ordered, not the raw map point.
+	var edge := Vector2(495.0, 0.0)
+	var local := minimap_point_for(minimap, edge)
+	minimap._gui_input(_mouse_button(local, MOUSE_BUTTON_LEFT, true))
+	var cam_xz := Vector2(rig.position.x, rig.position.z)
+	check(absf(cam_xz.x - clampf(edge.x, rig.bounds_min.x, rig.bounds_max.x)) < 1.0,
+		"camera went where the bounds allow (%s)" % str(cam_xz))
+	var uid: int = scene.view.get_squad_ids()[0]
+	scene.command_screen.select_units([uid])
+	minimap._gui_input(_mouse_button(local, MOUSE_BUTTON_RIGHT, true))
+	var text: String = scene.command_screen.command_bar.get_last_order_text()
+	check(text.begins_with("ORDER: MOVE"), "order confirmed (%s)" % text)
+	# The ordered point (what the sink clamped) is what the text shows.
+	var u: SimUnit = scene.runner.battle.get_unit(uid)
+	check(text.contains("%.0f, %.0f" % [u.order_point.x, u.order_point.y]),
+		"the bar shows the ordered point %s, not the raw map point (%s)" % [str(u.order_point), str(edge)])
+	_free(scene)
+
+
 # --- Minimap ----------------------------------------------------------------
+
+
+## UX #11: the wheel over the minimap (inside the command bar) zooms the
+## camera like it does over the 3D view: the map takes no wheel of its own.
+func test_wheel_over_minimap_zooms_the_camera() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	tree.root.size = Vector2i(1280, 720)
+	var scene: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	tree.root.add_child(scene)
+	scene.start()
+	scene.runner.running = false
+	# One frame so the HUD lays the minimap out to its real size.
+	await tree.process_frame
+	var minimap: Minimap = scene._minimap
+	var rig: CameraRig = scene.command_screen.camera_rig
+	var zoom0 := rig.zoom_distance
+	var centre: Vector2 = minimap.get_global_rect().get_center()
+	scene.command_screen.handle_input(_mouse_button(centre, MOUSE_BUTTON_WHEEL_UP, true))
+	check(rig.zoom_distance < zoom0, "wheel over the minimap zoomed in (%.1f -> %.1f)" % [zoom0, rig.zoom_distance])
+	scene.command_screen.handle_input(_mouse_button(centre, MOUSE_BUTTON_WHEEL_DOWN, true))
+	check(rig.zoom_distance > zoom0 * 0.99, "wheel back out (%.1f)" % rig.zoom_distance)
+	_free(scene)
 
 
 func test_minimap_left_click_moves_camera_right_click_orders() -> void:

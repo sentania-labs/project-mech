@@ -9,8 +9,8 @@ extends Node3D
 @export var pitch_drag_sensitivity := 0.18
 @export var zoom_step := 6.0
 
-@export var min_zoom := 16.0
-@export var max_zoom := 135.0
+@export var min_zoom := 30.0
+@export var max_zoom := 300.0
 @export var zoom_distance := 62.0
 ## A single mouse-wheel tick or +/- press multiplies the distance by this,
 ## so the zoom eases in proportionally at any distance.
@@ -25,6 +25,10 @@ extends Node3D
 
 @export var edge_scroll_enabled := true
 @export var edge_margin := 22.0
+
+## March step (m) for the terrain ray under the zoom cursor; the same march
+## CommandScreen uses for order picking.
+const HEIGHTFIELD_RAY_STEP := 0.85
 
 ## When true, a parent controller (CommandScreen) routes unhandled input so
 ## wheel/key events are never double-dispatched.
@@ -124,23 +128,28 @@ func handle_input(event: InputEvent) -> bool:
 				_held_keys.erase(code)
 			return true
 		# `+` and `-` zoom (main row; numpad minus on many layouts is plain
-		# MINUS already).
-		if code in [KEY_EQUAL, KEY_PLUS] or code in [KEY_MINUS]:
+		# MINUS already). Zoom about the tracked cursor, not the view centre.
+		if code in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD] or code in [KEY_MINUS, KEY_KP_SUBTRACT]:
 			if kev.pressed and not kev.echo:
 				# + zooms in (closer), - zooms out; both ease by the factor.
-				var f := zoom_factor if code in [KEY_EQUAL, KEY_PLUS] else 1.0 / zoom_factor
-				zoom_around_cursor(f)
+				var f := zoom_factor if code in [KEY_EQUAL, KEY_PLUS, KEY_KP_ADD] else 1.0 / zoom_factor
+				zoom_around_cursor(f, _last_mouse_pos)
 			return true
 	elif event is InputEventMouseButton:
 		var mbev: InputEventMouseButton = event
 		if mbev.button_index == MOUSE_BUTTON_MIDDLE:
 			_middle_dragging = mbev.pressed
 			return true
+		# Wheel events can arrive without any motion first (a window opened
+		# with the pointer already over the map): keep the tracked point
+		# current so the zoom anchors on where the wheel actually is.
+		if mbev.pressed:
+			track_mouse_position(mbev.position)
 		if mbev.pressed and mbev.button_index == MOUSE_BUTTON_WHEEL_UP:
-			zoom_around_cursor(zoom_factor)
+			zoom_around_cursor(zoom_factor, mbev.position)
 			return true
 		if mbev.pressed and mbev.button_index == MOUSE_BUTTON_WHEEL_DOWN:
-			zoom_around_cursor(1.0 / zoom_factor)
+			zoom_around_cursor(1.0 / zoom_factor, mbev.position)
 			return true
 	elif event is InputEventMouseMotion:
 		var mmev: InputEventMouseMotion = event
@@ -296,8 +305,51 @@ func _anchor_point(screen_pos: Vector2) -> Vector2:
 	if dir.y >= -1e-4:
 		return Vector2.INF
 	var origin := camera.project_ray_origin(screen_pos)
+	# The terrain surface, not the y = 0 plane: on raised ground the plane
+	# hit sits well past the point the player sees under the cursor.
+	var hit = _terrain_hit(origin, dir)
+	if hit != null:
+		return Vector2(hit.x, hit.z)
 	var t := float(camera.global_position.y) / -dir.y
 	return Vector2(origin.x + dir.x * t, origin.z + dir.z * t)
+
+
+## Where the camera ray meets the terrain the rig sits on, or null: the same
+## height-field march CommandScreen uses for order picking, so the anchor a
+## zoom keeps under the cursor is the ground the player sees there.
+func _terrain_hit(origin: Vector3, dir: Vector3):
+	if ground == null or not ground.has_method("height_at"):
+		return null
+	var height_fn := Callable(ground, "height_at")
+	var prev_t := 0.0
+	var prev_pt := origin
+	var prev_diff := prev_pt.y - float(height_fn.call(prev_pt.x, prev_pt.z))
+	if absf(prev_diff) <= 1e-4:
+		return Vector3(prev_pt.x, prev_pt.y - prev_diff, prev_pt.z)
+	var step := HEIGHTFIELD_RAY_STEP
+	var t := step
+	while t <= zoom_distance * 3.0 + 200.0:
+		var pt := origin + dir * t
+		var diff := pt.y - float(height_fn.call(pt.x, pt.z))
+		if (prev_diff > 0.0 and diff <= 0.0) or (prev_diff < 0.0 and diff >= 0.0):
+			var lo := prev_t
+			var hi := t
+			var lo_sign := prev_diff > 0.0
+			for _iter in 16:
+				var mid := (lo + hi) * 0.5
+				var mpt := origin + dir * mid
+				var mdiff := mpt.y - float(height_fn.call(mpt.x, mpt.z))
+				if (mdiff > 0.0) == lo_sign:
+					lo = mid
+				else:
+					hi = mid
+			var hit_t := (lo + hi) * 0.5
+			var hit_pt := origin + dir * hit_t
+			return Vector3(hit_pt.x, float(height_fn.call(hit_pt.x, hit_pt.z)), hit_pt.z)
+		prev_t = t
+		prev_diff = diff
+		t += step
+	return null
 
 
 func set_zoom_distance(dist: float) -> void:

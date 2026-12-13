@@ -220,8 +220,11 @@ func _spawn_puff(at: Vector3, delay: float) -> void:
 	_items.append({"node": m, "kind": "puff", "delay": delay, "age": 0.0, "life": PUFF_TIME})
 
 
-func _process(delta: float) -> void:
-	advance(delta)
+## Aged by the battle's own clock (BattleRunner.clock_delta), never by frame
+## time: a paused battle freezes beams, bolts and flashes where they are, and
+## x2 runs them at double. `advance` keeps the explicit hook tests use.
+func _process(_delta: float) -> void:
+	pass
 
 
 func advance(delta: float) -> void:

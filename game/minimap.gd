@@ -40,11 +40,42 @@ func _on_map_clicked(local: Vector2, button: MouseButton) -> void:
 	var world = map_point_to_world(local)
 	if world == null:
 		return
+	# Report the point the outcome can actually reach, so a click in the
+	# outermost strips (the map draws to 500 m, the camera stops at its
+	# bounds and the sink clamps at 485 m) never promises a place the
+	# battle would silently pull back in.
+	var bounds := actionable_world_bounds()
+	world = world.clamp(bounds[0], bounds[1])
 	if button == MOUSE_BUTTON_LEFT and camera_rig != null:
 		camera_rig.set_focus(world)
 		return
 	if button == MOUSE_BUTTON_RIGHT and on_order_target.is_valid():
 		on_order_target.call(world)
+
+
+## True when a screen point sits over the map square: the battle scene uses
+## it to decide whether the wheel over the minimap zooms the camera or stays
+## with the map.
+func has_map_point(screen_pos: Vector2) -> bool:
+	return map_point_to_world(screen_pos) != null
+
+
+## The world XZ range both click outcomes can actually reach: the camera's
+## pan bounds on the left, the order sink's field clamp on the right. The
+## map itself draws the full 500 m half-extent, but the outermost strips
+## (past 480 m out, past the sink's 485 m clamp) can never be focused on or
+## ordered to, so clicks there report the nearest reachable point instead of
+## a point the battle would silently pull back in.
+func actionable_world_bounds() -> Array[Vector2]:
+	var lo := Vector2(-HALF_EXTENT, -HALF_EXTENT)
+	var hi := Vector2(HALF_EXTENT, HALF_EXTENT)
+	if camera_rig != null:
+		lo = lo.max(camera_rig.bounds_min)
+		hi = hi.min(camera_rig.bounds_max)
+	var sink_lim := BattleCommandSink.clamp_to_field(Vector2(HALF_EXTENT, HALF_EXTENT))
+	lo = lo.max(-sink_lim)
+	hi = hi.min(sink_lim)
+	return [lo, hi]
 
 
 func _gui_input(event: InputEvent) -> void:
@@ -112,4 +143,6 @@ func _draw() -> void:
 		var focus = camera_focus_xz()
 		if focus != null:
 			var f := _to_map(focus, r)
-			draw_arc(f, 6.0, 0.0, TAU, 14, Color(1, 1, 1, 0.7), 1.0)
+			# A 2px ring: the map is a click target, and the marker must
+			# stand out on the small square.
+			draw_arc(f, 6.0, 0.0, TAU, 14, Color(1, 1, 1, 0.85), 2.0)

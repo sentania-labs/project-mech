@@ -237,6 +237,10 @@ func set_last_order_text(text: String) -> void:
 		_last_order_label.text = text
 
 
+func get_last_order_text() -> String:
+	return _last_order_label.text if _last_order_label != null else ""
+
+
 func get_speed_text() -> String:
 	return speed_label.text if speed_label != null else ""
 
@@ -248,6 +252,14 @@ func set_speed_text(text: String) -> void:
 		return
 	speed_label.text = text
 	speed_label.visible = not text.is_empty()
+	# Off-nominal speeds stand out from the grey strip: amber at half,
+	# orange at double, plain blue at normal.
+	if text.contains("x0.5"):
+		speed_label.add_theme_color_override("font_color", Color(0.95, 0.75, 0.35))
+	elif text.contains("x2.0"):
+		speed_label.add_theme_color_override("font_color", Color(0.98, 0.62, 0.30))
+	else:
+		speed_label.add_theme_color_override("font_color", Color(0.64, 0.84, 0.96))
 
 
 func refresh(view: UnitView, selected_ids: Array) -> void:

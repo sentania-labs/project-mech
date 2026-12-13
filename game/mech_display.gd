@@ -353,6 +353,16 @@ func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) ->
 	_update_ring()
 
 
+## The pose timers the frame loop cannot age itself (the walker's legs and
+## the collapse): the battle scene feeds them BattleRunner.clock_delta so
+## they freeze while paused and run at speed_scale. Positions and the ring
+## still follow the battle state in update_from every frame.
+func tick_clock(delta: float) -> void:
+	if walker != null and not collapsed and is_inside_tree():
+		walker.tick(delta)
+	_step_collapse(delta)
+
+
 func sync_damage(u: SimUnit) -> void:
 	for loc in SimUnit.LOCATIONS:
 		if u.is_part_destroyed(loc):

@@ -289,7 +289,8 @@ func test_camera_rig_pan_rotate_zoom_limits() -> void:
 		rig.handle_input(_mouse_button(Vector2(400, 300), MOUSE_BUTTON_WHEEL_UP, true))
 	check_eq(rig.zoom_distance, rig.min_zoom, "wheel zoom-in clamps at min_zoom")
 
-	rig.set_zoom_distance(60.0)
+	# Zoom out from min_zoom with no reset in between: the full reach from
+	# the closest to the farthest zoom the player can take.
 	for i in 60:
 		rig.handle_input(_mouse_button(Vector2(400, 300), MOUSE_BUTTON_WHEEL_DOWN, true))
 	check_eq(rig.zoom_distance, rig.max_zoom, "wheel zoom-out clamps at max_zoom")

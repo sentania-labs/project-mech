@@ -157,6 +157,10 @@ func handle(id: int, msg: Dictionary) -> void:
 				if s is int and s >= 0 and s < 1000000:
 					seed_value = s
 				_enter_battle()
+				if runner is ReplicaRunner:
+					# The battle starts in the session's clock: the visual
+					# interpolation eases from the first state on.
+					(runner as ReplicaRunner).session_open = true
 		"state":
 			if runner is ReplicaRunner:
 				if (runner as ReplicaRunner).apply_state(msg):
@@ -173,6 +177,9 @@ func handle(id: int, msg: Dictionary) -> void:
 			var s := NetProtocol.decode_session(msg)
 			if not s.is_empty():
 				_session = s
+				if runner is ReplicaRunner:
+					# The joiner's visual clock is the session's.
+					(runner as ReplicaRunner).session_open = String(s.get("state", "")) == "running"
 				if link.state == "connected":
 					show_banner(LanHost.banner_text(s, side))
 		"bye":

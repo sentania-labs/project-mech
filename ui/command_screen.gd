@@ -18,7 +18,10 @@ signal unit_focus_requested(unit_id)
 
 const DRAG_THRESHOLD_PX := 6.0
 const ORDER_MARKER_DURATION := 1.15
-const HEIGHTFIELD_MAX_RAY_DIST := 520.0
+## Widest terrain-pickable distance from the camera. The battle scene raises
+## this for its 700 m far view, where visible terrain sits up to about
+## 1870 m away and orders must reach the ground the player can see.
+static var heightfield_max_ray_dist := 520.0
 const HEIGHTFIELD_RAY_STEP := 0.85
 
 var camera_rig: CameraRig = null
@@ -183,6 +186,9 @@ func _sync_camera_bar_exclusion() -> void:
 	camera_rig.managed_input = true
 	camera_rig.edge_scroll_paused = _box_dragging
 	camera_rig.excluded_screen_rect = _get_command_bar_rect()
+	if pause_overlay != null:
+		# The PAUSED label centres over the play area, above this bar.
+		pause_overlay.set_bar_height(_get_command_bar_rect().size.y)
 
 
 func _get_viewport_size() -> Vector2:
@@ -266,6 +272,13 @@ func handle_input(event: InputEvent) -> bool:
 			if _is_over_command_bar(mb.position):
 				return false
 			return _handle_right_click(mb.position)
+		elif mb.pressed and mb.button_index in [MOUSE_BUTTON_WHEEL_UP, MOUSE_BUTTON_WHEEL_DOWN]:
+			# The wheel over the command bar (the minimap included) zooms
+			# the camera: the map takes no wheel, and the bar swallows
+			# nothing else from it.
+			if camera_rig != null and _is_over_command_bar(mb.position):
+				camera_rig.handle_input(event)
+				return true
 
 	if event is InputEventMouseMotion and _left_pressing:
 		var mm: InputEventMouseMotion = event
@@ -594,7 +607,7 @@ func project_screen_to_ground(screen_pos: Vector2, fallback_y: float = INF):
 		return _intersect_heightfield(origin, dir, Callable(unit_view, "get_ground_height"))
 
 	if is_inside_tree() and get_world_3d() != null and get_world_3d().direct_space_state != null:
-		var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * HEIGHTFIELD_MAX_RAY_DIST, ground_collision_mask)
+		var query := PhysicsRayQueryParameters3D.create(origin, origin + dir * heightfield_max_ray_dist, ground_collision_mask)
 		var hit := get_world_3d().direct_space_state.intersect_ray(query)
 		if not hit.is_empty() and hit.has("position"):
 			return hit["position"]
@@ -611,7 +624,7 @@ static func _intersect_heightfield(origin: Vector3, dir: Vector3, height_fn: Cal
 		return Vector3(prev_pt.x, prev_pt.y - prev_diff, prev_pt.z)
 
 	var t := HEIGHTFIELD_RAY_STEP
-	while t <= HEIGHTFIELD_MAX_RAY_DIST:
+	while t <= heightfield_max_ray_dist:
 		var pt := origin + dir * t
 		var h := float(height_fn.call(pt.x, pt.z))
 		var diff := pt.y - h

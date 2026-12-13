@@ -19,10 +19,14 @@ const SPAWN_PITCH := 42.0
 ## (farther than FOLLOW_FAR), so a pair closing in never makes it jump.
 const FOLLOW_NEAR := 250.0
 const FOLLOW_FAR := 400.0
+const FOLLOW_MAX_ZOOM := 700.0
 ## How fast the follow camera eases toward its aim (per second).
 const FOLLOW_EASE := 1.3
-const FOLLOW_MAX_ZOOM := 460.0
-## Battle speeds for keys 1 / 2 / 3.
+## The most zoomed-in the player may get: far enough that a centred mech
+## (top at about 16 m for the tallest, a light at 7) stays fully on screen
+## at the spawn pitch, with no crop into the model.
+const PLAYER_MIN_ZOOM := 30.0
+## Battle speeds for Shift+1/2/3 (plain 1-4 select squad slots).
 const SPEED_STEPS: Array[float] = [0.5, 1.0, 2.0]
 
 @export var player_side := 1
@@ -123,6 +127,15 @@ func start() -> void:
 	effects.displays = displays
 	runner.stepped.connect(effects.on_events)
 	runner.finished.connect(_on_finished)
+	# One battle clock for every display timer: poses, walkers, weapon
+	# effects and falling wreckage age by this delta, never frame time, so
+	# they freeze while paused and run at speed_scale in step with the sim.
+	runner.clock_delta.connect(effects.advance)
+	runner.clock_delta.connect(func(delta: float) -> void:
+		if delta > 0.0:
+			for d: MechDisplay in displays.values():
+				d.tick_clock(delta))
+	runner.clock_delta.connect(_step_wreckage)
 
 	_setup_camera()
 	_build_hud()
@@ -131,6 +144,7 @@ func start() -> void:
 	audio.setup(runner, effects, displays, player_side)
 	if lan != null:
 		lan.attach(self)
+	command_screen.help_panel.set_rows(HelpPanel.HELP_ROWS_LAN)
 	command_screen.command_bar.set_speed_text(speed_text())
 
 
@@ -140,7 +154,10 @@ func speed_text() -> String:
 		# session's, and changing it for one player would desync the views.
 		return "SPEED: LAN"
 	if runner.paused:
-		return "PAUSED"
+		return "PAUSED (x%.2f)" % runner.speed_scale
+	if absf(runner.speed_scale - 1.0) < 1e-6:
+		# Nominal speed needs no label; only the pauses and the changes show.
+		return ""
 	return "SPEED x%.2f" % runner.speed_scale
 
 
@@ -149,8 +166,13 @@ func _setup_camera() -> void:
 	rig.ground = runner.ground
 	rig.bounds_min = Vector2(-480.0, -480.0)
 	rig.bounds_max = Vector2(480.0, 480.0)
+	# Zoom-out reaches the whole 1000 m map square (most of it above the
+	# command bar); zoom-in stops where a centred mech still fits fully on
+	# screen. The picking ray limit covers the widest view.
 	rig.max_zoom = FOLLOW_MAX_ZOOM
+	rig.min_zoom = PLAYER_MIN_ZOOM
 	rig.camera.far = 2500.0
+	CommandScreen.heightfield_max_ray_dist = 1900.0
 	var squad := view.get_squad_ids()
 	var centre := Vector2.ZERO
 	for uid in squad:
@@ -177,9 +199,6 @@ func _build_hud() -> void:
 	_status.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	command_screen.hud_root.add_child(_status)
 
-	var help_lines := command_screen.help_panel.HELP_LINES
-	command_screen.help_panel.position = Vector2(14.0, 10.0 + help_lines.size() * 22.0 + 72.0)
-
 	var bar := command_screen.command_bar
 	if bar.map_label != null:
 		bar.map_label.visible = false
@@ -203,13 +222,25 @@ func _process(delta: float) -> void:
 	for u in runner.battle.units:
 		var d: MechDisplay = displays[u.id]
 		d.engaged = MechDisplay.is_engaging(runner.battle, u)
-		# Unit poses and effects follow the battle clock: they hold still
-		# while paused and run at `runner.speed_scale`.
-		var clock_delta := 0.0 if runner.paused else delta * runner.speed_scale
-		d.update_from(u, runner.display_position(u), runner.display_heading(u), clock_delta)
-	if both_auto and not runner.paused:
+		# Poses follow the battle state every frame. Their timers (walker,
+		# collapse) age only on the battle clock (clock_delta -> tick_clock),
+		# so they freeze while paused and run at speed_scale with the sim.
+		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0)
+	# The follow camera is UI, not simulation: it eases on real time so it
+	# keeps panning smoothly while the battle is paused.
+	if both_auto and not runner.is_finished():
 		_follow_action(delta)
 	_update_status()
+
+
+## Fallen wreckage ages on the battle clock: a paused battle leaves parts
+## hanging where the hit threw them.
+func _step_wreckage(delta: float) -> void:
+	if delta <= 0.0:
+		return
+	for child in wreck_root.get_children():
+		if child is FallingPart:
+			child.advance(delta)
 
 
 func _update_status() -> void:
@@ -224,13 +255,20 @@ func _update_status() -> void:
 		int(t) / 60, int(t) % 60, BattleRunner.Skirmish.alive(runner.battle, 1),
 		BattleRunner.Skirmish.alive(runner.battle, 2)]
 	if not both_auto:
-		_status.text += "\nSelect: click / drag / 1-4   Right-click: move or attack   X: halt   " + \
-			"Pan: WASD   Rotate: Q/E   Zoom: wheel   Space: pause   Shift+1/2/3: speed   " + \
-			"F1: all controls   Esc: quit" + ("   P: pause" if lan != null else "")
+		if lan != null:
+			# Space and P both pause through the session; speed is fixed.
+			_status.text += "\nSpace / P: pause (speed fixed in LAN)   F1: all controls   Esc: quit"
+		else:
+			_status.text += "\nSpace: pause   Shift+1/2/3: speed   F1: all controls   Esc: quit"
+	# Status and hint scale with the bar, so they stay readable at 1080p.
+	var ui_scale := CommandBar.scale_for_viewport(command_screen._get_viewport_size())
+	_status.add_theme_font_size_override("font_size", maxi(15, roundi(15.0 * ui_scale)))
 	_update_help_position()
 
 
-## Keep the F1 help panel just below the status label.
+## Keep the F1 help panel just below the status label, fully on screen and
+## clear of the command bar: never pushed down by its own height, and
+## clamped so its bottom stays above the bar.
 func _update_help_position() -> void:
 	if command_screen == null or command_screen.help_panel == null or _status == null:
 		return
@@ -239,7 +277,11 @@ func _update_help_position() -> void:
 		status_h = 56.0
 	var top := _status.position.y + status_h + 12.0
 	if _help_visible:
-		top += command_screen.help_panel.size.y + 12.0
+		var vp_sz := command_screen._get_viewport_size()
+		var bar_top := vp_sz.y - command_screen.command_bar.get_current_bar_height(vp_sz)
+		# Fully on screen and clear of the command bar.
+		top = minf(top, bar_top - command_screen.help_panel.size.y - 8.0)
+		top = maxf(top, 0.0)
 	command_screen.help_panel.position = Vector2(_status.position.x, top)
 
 
@@ -270,19 +312,37 @@ func handle_key(code: Key, shift := false) -> bool:
 				return true
 			return false
 		KEY_F1:
-			command_screen.help_panel.visible = not command_screen.help_panel.visible
+			command_screen.help_panel.toggle()
 			_help_visible = command_screen.help_panel.visible
+			_update_help_position()
 			return true
 	return false
 
 
-## Right-click on the minimap: move the selected units to that point.
+## Right-click on the minimap: move the selected units to that point. The
+## feedback matches what the sink does: while the session gate refuses orders
+## (LAN pause, countdown, over) nothing changes and the bar says so, and the
+## text reports the point the battle actually took (the sink clamps to the
+## battlefield, which is narrower than the map the minimap draws).
 func _on_minimap_order(world: Vector2) -> void:
 	var selected := command_screen.get_selected_ids()
 	if selected.is_empty() or sink == null:
 		return
+	if not _orders_will_land():
+		command_screen.command_bar.set_last_order_text("ORDER REFUSED: battle is not running")
+		return
 	sink.move(selected, Vector3(world.x, float(runner.ground.height_at(world.x, world.y)), world.y))
-	command_screen.command_bar.set_last_order_text("ORDER: MOVE (%.0f, %.0f)" % [world.x, world.y])
+	var u: SimUnit = runner.battle.get_unit(int(selected[0]))
+	if u != null and u.order == SimUnit.Order.MOVE:
+		command_screen.command_bar.set_last_order_text("ORDER: MOVE (%.0f, %.0f)" % [u.order_point.x, u.order_point.y])
+
+
+## True when an order given now reaches the battle (the host's LAN sink is
+## gated on the session being open; outside LAN there is no gate).
+func _orders_will_land() -> bool:
+	if lan is LanHost:
+		return (lan as LanHost).orders_open()
+	return true
 
 
 ## Double-click on a unit card: centre the camera on the unit.
