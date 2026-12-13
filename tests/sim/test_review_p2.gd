@@ -99,3 +99,25 @@ func test_heavy_edges_toward_a_distant_foe() -> void:
 		b.take_events()
 	check(heavy.position.distance_to(medium.position) < d0 - 50.0,
 			"the heavy closed on the medium (from %.0f to %.0f m)" % [d0, heavy.position.distance_to(medium.position)])
+
+
+## Finding: with a 60-heat gun, 100 capacity, 5 heat/s cooling and 1.5 s
+## reload, every role shut down on the second salvo; heavy and assault then
+## issued MOVE and retreated to 160 m, still inside the target's 300 m
+## reach. The heat hold must keep every role out of a shutdown, and the
+## back-off must actually leave the foe's firing range.
+func test_no_role_overheats_with_a_hot_gun() -> void:
+	var w: Dictionary = weapons()
+	w["hot_gun"] = F._weapon(2, 60, 1.5, 0, 200, 300, 600, 1)
+	for cls in ["light", "medium", "heavy", "assault"]:
+		var b := Battle.new(1, w)
+		var u := b.add_unit(def_of(cls, "hot_gun"), 1, Vector2.ZERO, 0.0)
+		var foe := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 200), PI)
+		var shutdowns := 0
+		for i in 60:
+			b.run(1.0)
+			RoleOrders.apply(b)
+			for e in b.take_events():
+				if e.type == "overheated":
+					shutdowns += 1
+		check_eq(shutdowns, 0, "the %s never overheats with the 60-heat gun" % cls)

@@ -205,6 +205,14 @@ static func _fight_at_home(b: Battle, u: SimUnit, squad_targets: Dictionary, und
 		return
 	if u.order != SimUnit.Order.ATTACK or b.get_unit(u.order_target) != target:
 		b.order_attack(u, target)
+	if _heat_holding(u):
+		# Out of the target's firing range while the heatsink recovers:
+		# a hot gun must not fire itself into a shutdown.
+		var cool := u.engage_range() + HEAT_BACKOFF_MARGIN
+		var to_t := target.position - u.position
+		if to_t.length_squared() > 1e-8 and to_t.length() < cool:
+			b.order_move(u, target.position - to_t.normalized() * cool)
+		return
 	_keep_light_off_heavies(b, u, target)
 
 
@@ -331,6 +339,13 @@ static func _order_medium(b: Battle, u: SimUnit, squad_targets: Dictionary, unde
 		shared = _nearest_reachable_enemy(b, u)
 	if shared != null:
 		b.order_attack(u, shared)
+		if _heat_holding(u):
+			# Out of the target's firing range while the heatsink
+			# recovers: a hot gun must not fire itself into a shutdown.
+			var cool := u.engage_range() + HEAT_BACKOFF_MARGIN
+			var to_t := shared.position - u.position
+			if to_t.length_squared() > 1e-8 and to_t.length() < cool:
+				b.order_move(u, shared.position - to_t.normalized() * cool)
 		return
 	# Nothing in reach: cover a squadmate under fire.
 	var cover: Variant = _cover_point(b, u, under_fire)
