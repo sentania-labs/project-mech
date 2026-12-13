@@ -15,6 +15,7 @@ var both_auto := false
 
 var _side_buttons: Array[Button] = []
 var _seed_field: LineEdit
+var _seed_error: Label
 var _start_button: Button
 var _squad_titles: Dictionary = {}  # side -> Label
 ## One group for the two side toggles (review finding 7: each had its own
@@ -137,11 +138,16 @@ func _build_options(box: VBoxContainer) -> void:
 	seed_box.add_child(seed_row)
 	_seed_field = LineEdit.new()
 	_seed_field.name = "SeedField"
-	_seed_field.text = str(seed_value)
 	_seed_field.custom_minimum_size = Vector2(110, 0)
 	_seed_field.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_field.max_length = 10
 	_seed_field.add_theme_font_size_override("font_size", 16)
+	_seed_field.text = str(seed_value)
+	# Digits only, so no input is silently rewritten (review finding 8 /
+	# UX M6): "abc", "-5" and "9223372036854775807" cannot get in. Filtered
+	# at the key-event level (text_changed does not fire for programmatic
+	# sets, and _start/_roll_seed cover the rest).
+	_seed_field.gui_input.connect(_on_seed_gui_input)
 	# Enter while editing confirms (review finding 7: it used to end editing
 	# and leave the screen open).
 	_seed_field.text_submitted.connect(func(_t: String) -> void: _start())
@@ -149,9 +155,39 @@ func _build_options(box: VBoxContainer) -> void:
 	var rnd := Button.new()
 	rnd.name = "RandomButton"
 	rnd.text = "Random"
+	rnd.tooltip_text = "Draw a new random seed"
 	UiTheme.style_button(rnd)
 	rnd.pressed.connect(_roll_seed)
 	seed_row.add_child(rnd)
+	_seed_error = Label.new()
+	_seed_error.name = "SeedError"
+	_seed_error.add_theme_font_size_override("font_size", 13)
+	_seed_error.add_theme_color_override("font_color", UiTheme.RED)
+	_seed_error.visible = false
+	seed_box.add_child(_seed_error)
+
+
+## Keep the seed field to digits only (review finding 8): printable keys
+## outside 0-9 never reach the LineEdit; Backspace, arrows and Enter pass.
+func _on_seed_gui_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo or k.is_command_or_control_pressed():
+		return
+	var special := [KEY_BACKSPACE, KEY_ENTER, KEY_KP_ENTER, KEY_TAB, \
+		KEY_LEFT, KEY_RIGHT, KEY_UP, KEY_DOWN, KEY_HOME, KEY_END] \
+		as Array
+	if k.keycode in special:
+		return
+	var c := k.unicode
+	if c == 0 or c < "0".unicode_at(0) or c > "9".unicode_at(0):
+		_seed_field.accept_event()
+
+
+## Review finding 8 / UX M6: when the field does not hold a usable seed,
+## say so in red instead of silently starting seed 7.
+func _show_seed_error(show: bool) -> void:
+	if _seed_error != null:
+		_seed_error.visible = show
 
 
 func _build_squads(box: VBoxContainer) -> void:
@@ -338,14 +374,33 @@ func _roll_seed() -> void:
 ## The chosen seed, clamped to a positive int; falls back to 7 when the field
 ## does not hold one.
 static func parse_seed(text: String) -> int:
-	var t := text.strip_edges()
+	var t := ""
+	for c in text.strip_edges():
+		if c >= "0" and c <= "9":
+			t += c
 	if t.is_valid_int() and int(t) > 0:
 		return int(t)
 	return 7
 
 
+## True when the field holds a seed the battle will actually use (review
+## finding 8: the field now only takes digits, but empty is still unusable).
+func seed_is_valid() -> bool:
+	var t := ""
+	for c in _seed_field.text:
+		if c >= "0" and c <= "9":
+			t += c
+	return t.is_valid_int() and int(t) > 0
+
+
 func _start() -> void:
 	if _done:
+		return
+	_show_seed_error(false)
+	if not seed_is_valid():
+		# Refuse and say so instead of silently starting seed 7.
+		_show_seed_error(true)
+		_seed_field.grab_focus()
 		return
 	_done = true
 	seed_value = parse_seed(_seed_field.text)

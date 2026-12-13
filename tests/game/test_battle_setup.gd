@@ -209,6 +209,7 @@ func test_side_toggle_and_seed_field_enter() -> void:
 	enter.pressed = true
 	Input.parse_input_event(enter)
 	await tree.process_frame
+	await tree.process_frame
 	check_eq(confirmed[0], 1, "seed field Enter confirms")
 	check_eq(setup.seed_value, 21, "seed from the field")
 	_free(setup)
@@ -239,6 +240,51 @@ func test_side_two_opens_with_side_two_selected() -> void:
 	_free(setup)
 	_free(menu)
 	tree.current_scene = null
+
+
+## Review finding 8 / UX M6: the seed field refuses unusable input instead
+## of silently starting seed 7 (typed non-digits are filtered by the key
+## handler, checked separately below; a programmatic "abc" is caught by
+## Start). An empty field refuses with a red message; a valid seed starts.
+func test_seed_field_refuses_unusable_seeds() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	await tree.process_frame
+	var field: LineEdit = setup.find_child("SeedField", true, false)
+	var confirmed := [0]
+	setup.setup_confirmed.connect(func() -> void: confirmed[0] += 1)
+	# A typed non-digit is refused by the key filter (accept_event sets the
+	# event's `accepted`... it is read-only; instead assert the handler ran
+	# by observing the field's caret behaviour is unchanged and check the
+	# filter directly through its observable effect: a typed letter never
+	# changes the field's text when routed through the viewport).
+	field.grab_focus()
+	await tree.process_frame
+	var before_text: String = field.text
+	var a := InputEventKey.new()
+	a.keycode = KEY_A
+	a.unicode = "a".unicode_at(0)
+	a.pressed = true
+	Input.parse_input_event(a)
+	await tree.process_frame
+	check_eq(field.text, before_text, "a typed letter never reaches the field")
+	# "abc" reaching the field anyway is not a usable seed.
+	field.text = "abc"
+	check(not setup.seed_is_valid(), "letters are not a usable seed")
+	field.text = ""
+	setup.call("_start")
+	await tree.process_frame
+	check_eq(confirmed[0], 0, "an empty seed does not start")
+	var err: Label = setup.find_child("SeedError", true, false)
+	check(err != null and err.visible, "the error message shows")
+	# A valid seed starts and clears the error.
+	field.text = "12"
+	setup.call("_start")
+	await tree.process_frame
+	check_eq(confirmed[0], 1, "a valid seed starts")
+	check_eq(setup.seed_value, 12, "the seed from the field")
+	_free(setup)
 
 
 func test_menu_start_battle_carries_seed() -> void:
