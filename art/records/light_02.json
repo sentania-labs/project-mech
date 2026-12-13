@@ -42,14 +42,16 @@
     "recipe": "tools/art/light_02_cuts.json",
     "blender_version": "5.2.3 LTS",
     "file": "mechs/light_02/light_02.glb",
-    "bytes": 1719756,
-    "triangle_count": 31283,
+    "bytes": 1762824,
+    "triangle_count": 31787,
     "parts": 12,
     "texture": {
       "format": "JPEG",
       "width": 2048,
-      "height": 2048
+      "height": 2048,
+      "sha256": "9c9cb2e8051ac637ab57576c5a86ed348c80f5bbdf02fd164c9381575eacab8e"
     },
-    "sha256": "7413d3b218b1149d590bad021d35be58524bd7f5afb19f379e56d97149f2186e"
+    "sha256": "8824b7574d93ad68e8ca84f2db5de1f1c9cf3b1c621af0a08a10c5e99367df9d",
+    "rest_pose": "neutral, feet level and side by side"
   }
 }

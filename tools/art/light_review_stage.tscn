@@ -6,8 +6,8 @@
 background_mode = 1
 background_color = Color(0.12, 0.15, 0.18, 1)
 ambient_light_source = 3
-ambient_light_color = Color(0.82, 0.89, 0.98, 1)
-ambient_light_energy = 0.4
+ambient_light_color = Color(0.92, 0.91, 0.89, 1)
+ambient_light_energy = 0.27
 reflected_light_source = 2
 
 [sub_resource type="StandardMaterial3D" id="Material_ground"]
@@ -30,14 +30,14 @@ mesh = SubResource("Plane_ground")
 
 [node name="Key" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-52, 145, 0)
-light_color = Color(1, 0.93, 0.83, 1)
-light_energy = 0.82
+light_color = Color(1, 0.98, 0.93, 1)
+light_energy = 0.48
 shadow_enabled = true
 
 [node name="Fill" type="DirectionalLight3D" parent="."]
 rotation_degrees = Vector3(-28, -34, 0)
-light_color = Color(0.76, 0.87, 1, 1)
-light_energy = 0.45
+light_color = Color(0.90, 0.95, 1, 1)
+light_energy = 0.29
 
 [node name="Camera3D" type="Camera3D" parent="."]
 projection = 1

@@ -34,10 +34,14 @@ def import_model(path, source, height, yaw):
 
 def pose():
     parts = [obj for obj in bpy.context.scene.objects if obj.type == "MESH" and obj.name != "Ground"]
+    backwards = {
+        "head", "arm_left_lower", "arm_right_lower", "leg_left_upper",
+        "leg_left_foot", "leg_right_lower",
+    }
     for obj in parts:
         if obj.name == "pelvis" or obj.parent is None:
             continue
-        angle = -30 if any(label in obj.name for label in ("_left", "_lower", "_foot")) else 30
+        angle = -30 if obj.name in backwards else 30
         axis = "Z" if obj.name in ("torso", "head") else "X"
         obj.rotation_mode = "XYZ"
         obj.rotation_euler.rotate_axis(axis, math.radians(angle))
@@ -112,7 +116,7 @@ def main():
         if name.startswith("pose") and not posed:
             pose()
             posed = True
-            camera.data.ortho_scale = args.height * 1.42
+            camera.data.ortho_scale = args.height * 1.50
         if args.source:
             camera.location = target + Vector(direction).normalized() * 25
         else:

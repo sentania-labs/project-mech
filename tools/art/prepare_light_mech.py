@@ -32,6 +32,10 @@ def to_blender(point):
     return Vector((x, -z, y))
 
 
+def to_model(point):
+    return [round(value, 6) for value in (point.x, point.z, -point.y)]
+
+
 @dataclass
 class Corner:
     position: Vector
@@ -105,7 +109,7 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
 
     cuts = {}
     for part in parts[1:]:
-        planes = [[(to_blender(part["pivot"]), to_blender(part["normal"]))]]
+        planes = [[(to_blender(part.get("split_point", part["pivot"])), to_blender(part["normal"]))]]
         planes.extend(
             [(to_blender(plane["point"]), to_blender(plane["normal"])) for plane in alternate]
             for alternate in part.get("alternates", [])
@@ -148,6 +152,14 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
                 neighbors[index].update(touching - {index})
 
     rejoin_cut_fragments(groups, owners, neighbors)
+    for index, name in enumerate(owners):
+        if not name.endswith("_lower") or not name.startswith("leg_"):
+            continue
+        foot = name.removesuffix("_lower") + "_foot"
+        if min(corner.position.z for corner in triangles[index].corners) < by_name[foot]["pivot"][1] * 0.4:
+            groups[name].remove(index)
+            groups[foot].add(index)
+            owners[index] = foot
     surfaces = {}
     for part in parts:
         name = part["name"]
@@ -155,13 +167,34 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
         if not group:
             raise ValueError(f"Cut assigned zero triangles to {name}")
         adjacent = {part["parent"], *joint_children[name]}
+        hinges = {}
+        for neighbor_name in adjacent - {None}:
+            child = part if neighbor_name == part["parent"] else by_name[neighbor_name]
+            joint = child["bearing"]
+            reach = 2.15 * max(joint["radius"], joint["half_width"])
+            hinges[neighbor_name] = (to_blender(child["pivot"]), reach)
         frontier = group
         extras = set()
         for _ in range(seam_rings):
             frontier = {
                 neighbor for index in frontier for neighbor in neighbors[index]
-                if owners[neighbor] in adjacent and neighbor not in extras
+                if owners[neighbor] in hinges and neighbor not in extras
             }
+            # Duplicate the skin at the seam. A long source triangle reaching
+            # into the next armor plate would otherwise swing as a loose spike.
+            close = set()
+            for index in frontier:
+                hub, reach = hinges[owners[index]]
+                if all((corner.position - hub).length <= reach for corner in triangles[index].corners):
+                    close.add(index)
+            frontier = close
+            if name.startswith("leg_") and name.endswith("_lower"):
+                foot = by_name[name.removesuffix("_lower") + "_foot"]
+                frontier = {
+                    index for index in frontier
+                    if owners[index] != foot["name"]
+                    or min(corner.position.z for corner in triangles[index].corners) >= foot["pivot"][1] * 0.4
+                }
             extras.update(frontier)
         caps = []
         for index in sorted(group):
@@ -169,12 +202,9 @@ def build_part_surfaces(triangles, parts, cut_order, seam_rings):
             for edge_id, key in enumerate(triangle_edges[index]):
                 for neighbor in sorted(edges[key] - {index}):
                     other = owners[neighbor]
-                    if other not in adjacent:
+                    if other not in hinges:
                         continue
-                    child = part if other == part["parent"] else by_name[other]
-                    joint = child["bearing"]
-                    hub = to_blender(child["pivot"])
-                    reach = 2.15 * max(joint["radius"], joint["half_width"])
+                    hub, reach = hinges[other]
                     a = corners[edge_id].position
                     b = corners[(edge_id + 1) % 3].position
                     normal = (a - b).cross(hub - b)
@@ -265,7 +295,45 @@ def add_bearing(vertices, faces, uvs, normals, axis, radius, half_width):
             normals.extend([normal] * len(face))
 
 
-def create_mesh(part, triangles, surface, bearing_material):
+def add_panel(panel, pivot, vertices, faces, uvs, normals):
+    """Fit a bevelled metal endplate or a shallow signal lens to the shell."""
+    center_x, center_y, center_z = panel["center"]
+    width, height = (value / 2 for value in panel["size"])
+    pitch_x, pitch_y = panel["slopes"]
+    front_lens = panel.get("front_lens", False)
+    depth = 0.028 if front_lens else 0.10
+    facing = -1 if front_lens else 1
+    bevel = min(0.065, height * 0.45)
+    outline = [
+        (-width + bevel, -height), (width - bevel, -height),
+        (width, -height + bevel), (width, height - bevel),
+        (width - bevel, height), (-width + bevel, height),
+        (-width, height - bevel), (-width, -height + bevel),
+    ]
+    first = len(vertices)
+    for offset, shrink in [(-depth, 1.0), (-depth * 0.45, 1.0), (0.0, 0.88)]:
+        for x, y in outline:
+            z = center_z + pitch_x * x * shrink + pitch_y * y * shrink + offset * facing
+            vertices.append(to_blender([center_x + x * shrink, center_y + y * shrink, z]) - pivot)
+    count = len(outline)
+    panel_faces = []
+    for ring in range(2):
+        start = first + ring * count
+        for index in range(count):
+            nxt = (index + 1) % count
+            panel_faces.append([start + index, start + nxt, start + count + nxt, start + count + index])
+    panel_faces.append(list(range(first + 2 * count, first + 3 * count)))
+    for face in panel_faces:
+        if front_lens:
+            face.reverse()
+        a, b, c = (vertices[index] for index in face[:3])
+        normal = (b - a).cross(c - a).normalized()
+        faces.append(face)
+        uvs.extend([(0, 0)] * len(face))
+        normals.extend([normal] * len(face))
+
+
+def create_mesh(part, triangles, surface, bearing_material, details):
     name = part["name"]
     pivot = to_blender(part["pivot"])
     vertices, faces, uvs, normals, materials = [], [], [], [], []
@@ -306,6 +374,10 @@ def create_mesh(part, triangles, surface, bearing_material):
         bearing = part["bearing"]
         add_bearing(vertices, faces, uvs, normals, bearing["axis"], bearing["radius"], bearing["half_width"])
         materials.extend([bearing_material] * (len(faces) - joint_start))
+    for panel, material in details:
+        start = len(faces)
+        add_panel(panel, pivot, vertices, faces, uvs, normals)
+        materials.extend([material] * (len(faces) - start))
 
     mesh = bpy.data.meshes.new(name)
     mesh.from_pydata(vertices, [], faces)
@@ -323,6 +395,55 @@ def create_mesh(part, triangles, surface, bearing_material):
     return mesh
 
 
+def limb_frame(direction):
+    lengthwise = direction.normalized()
+    lateral = (Vector((1, 0, 0)) - lengthwise * lengthwise.x).normalized()
+    return Matrix((lateral, lengthwise.cross(lateral), lengthwise)).transposed()
+
+
+def bake_neutral_stance(parts, meshes, stance):
+    """Fit each two-link leg to a level sole while preserving link lengths."""
+    pivots = {part["name"]: to_blender(part["pivot"]) for part in parts}
+    for side, outward in (("left", -1), ("right", 1)):
+        upper, lower, foot = (f"leg_{side}_{suffix}" for suffix in ("upper", "lower", "foot"))
+        hip, knee, ankle = (pivots[name] for name in (upper, lower, foot))
+        sole = min(vertex.co.z for vertex in meshes[foot].vertices)
+        aligned_ankle = Vector((hip.x + outward * stance["half_spread"], -stance["depth"], -sole))
+        line = aligned_ankle - hip
+        length = line.length
+        top, bottom = (knee - hip).length, (ankle - knee).length
+        if not abs(top - bottom) < length < top + bottom:
+            raise ValueError(f"{side} ankle target is outside the leg's range")
+        along = (top * top - bottom * bottom + length * length) / (2 * length)
+        forward = Vector((0, 1, 0))
+        along_axis = line.normalized()
+        bend_axis = (forward - along_axis * forward.dot(along_axis)).normalized()
+        aligned_knee = hip + along_axis * along + bend_axis * math.sqrt(top * top - along * along)
+        for name, old_bone, new_bone in (
+            (upper, knee - hip, aligned_knee - hip),
+            (lower, ankle - knee, aligned_ankle - aligned_knee),
+        ):
+            rotation = limb_frame(new_bone) @ limb_frame(old_bone).transposed()
+            mesh = meshes[name]
+            normals = [rotation @ corner.vector for corner in mesh.corner_normals]
+            mesh.transform(rotation.to_4x4())
+            mesh.normals_split_custom_set(normals)
+        pivots[lower], pivots[foot] = aligned_knee, aligned_ankle
+    return pivots
+
+
+def solid_material(name, color, metallic, roughness):
+    material = bpy.data.materials.new(name)
+    material.diffuse_color = (*color, 1)
+    material.metallic = metallic
+    material.roughness = roughness
+    bsdf = material.node_tree.nodes.get("Principled BSDF")
+    bsdf.inputs["Base Color"].default_value = material.diffuse_color
+    bsdf.inputs["Metallic"].default_value = metallic
+    bsdf.inputs["Roughness"].default_value = roughness
+    return material
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", type=Path)
@@ -338,30 +459,36 @@ def main():
     # Remove the import after reading its surface and retaining the texture material.
     for obj in list(bpy.context.scene.objects):
         bpy.data.objects.remove(obj, do_unlink=True)
-    bearing = bpy.data.materials.new("Mechanical joints")
-    bearing.diffuse_color = (0.048, 0.042, 0.036, 1)
-    bearing.metallic = 0.65
-    bearing.roughness = 0.48
-    bsdf = bearing.node_tree.nodes.get("Principled BSDF")
-    bsdf.inputs["Base Color"].default_value = bearing.diffuse_color
-    bsdf.inputs["Metallic"].default_value = bearing.metallic
-    bsdf.inputs["Roughness"].default_value = bearing.roughness
+    bearing = solid_material("Mechanical joints", (0.048, 0.042, 0.036), 0.65, 0.48)
+    housing = solid_material("Launcher breech", (0.14, 0.12, 0.085), 0.25, 0.75)
+    amber = solid_material("Amber nose light", (0.33, 0.12, 0.018), 0.0, 0.55)
+    lamp = amber.node_tree.nodes.get("Principled BSDF")
+    lamp.inputs["Emission Color"].default_value = (1, 0.30, 0.012, 1)
+    lamp.inputs["Emission Strength"].default_value = 0.72
+    details = [(panel, housing) for panel in recipe.get("pod_endplates", [])]
+    details.extend((panel, amber) for panel in recipe["nose_lenses"])
+    meshes = {
+        part["name"]: create_mesh(
+            part, triangles, surfaces[part["name"]], bearing, details if part["name"] == "torso" else [],
+        )
+        for part in parts
+    }
+    pivots = bake_neutral_stance(parts, meshes, recipe["neutral_stance"])
 
     pieces = {}
     for part in parts:
         name = part["name"]
-        mesh = create_mesh(part, triangles, surfaces[name], bearing)
+        mesh = meshes[name]
         mesh.calc_loop_triangles()
         core, band, _caps = surfaces[name]
         print(f"{name}: {len(core)} source triangles, {len(band)} overlap, {len(mesh.loop_triangles)} total")
         obj = bpy.data.objects.new(name, mesh)
         bpy.context.collection.objects.link(obj)
-        obj.location = to_blender(part["pivot"])
+        obj.location = pivots[name]
         if part["parent"] is not None:
-            parent, parent_pivot = pieces[part["parent"]]
-            obj.parent = parent
-            obj.location -= parent_pivot
-        pieces[name] = (obj, to_blender(part["pivot"]))
+            obj.parent = pieces[part["parent"]]
+            obj.location -= pivots[part["parent"]]
+        pieces[name] = obj
 
     args.output.mkdir(parents=True, exist_ok=True)
     output = args.output / f"{args.output.name}.glb"
@@ -372,7 +499,10 @@ def main():
     )
     if output.stat().st_size >= MAX_BYTES:
         raise ValueError(f"Export exceeds the {MAX_BYTES:,} byte limit")
-    layout = {"parts": [{key: part[key] for key in ("name", "parent", "pivot", "location")} for part in parts]}
+    layout = {"parts": [
+        dict(name=part["name"], parent=part["parent"], pivot=to_model(pivots[part["name"]]), location=part["location"])
+        for part in parts
+    ]}
     (args.output / "parts.json").write_text(json.dumps(layout, indent=2) + "\n")
 
 

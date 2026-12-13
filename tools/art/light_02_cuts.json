@@ -2,10 +2,7 @@
   "source": {
     "height": 8.0,
     "yaw": 198,
-    "ground_center": [
-      -0.036068737506866455,
-      0.064747154712677
-    ]
+    "ground_center": [-0.036068737506866455, 0.064747154712677]
   },
   "seam_rings": 2,
   "cut_order": [
@@ -43,7 +40,7 @@
     {
       "name": "arm_left_upper",
       "parent": "torso",
-      "pivot": [-1.16, 5.55, 0.82],
+      "pivot": [-1.38, 5.43, 0.87],
       "location": "arm_left",
       "normal": [-1, 0.39, 0],
       "bearing": {
@@ -60,6 +57,10 @@
         {
           "point": [-0.89, 0, 0],
           "normal": [-1, 0, 0]
+        },
+        {
+          "point": [0, 5.54, 0],
+          "normal": [0, -1, 0]
         }
       ],
       "alternates": [
@@ -87,7 +88,8 @@
             "normal": [0, 0, 1]
           }
         ]
-      ]
+      ],
+      "split_point": [-1.16, 5.55, 0.82]
     },
     {
       "name": "arm_left_lower",
@@ -110,7 +112,7 @@
     {
       "name": "arm_right_upper",
       "parent": "torso",
-      "pivot": [1.38, 5.49, 1.22],
+      "pivot": [1.6, 5.4, 1.16],
       "location": "arm_right",
       "normal": [1, 0.4, 0],
       "bearing": {
@@ -127,6 +129,10 @@
         {
           "point": [1.2, 0, 0],
           "normal": [1, 0, 0]
+        },
+        {
+          "point": [0, 5.54, 0],
+          "normal": [0, -1, 0]
         }
       ],
       "alternates": [
@@ -144,7 +150,8 @@
             "normal": [0, 0, -1]
           }
         ]
-      ]
+      ],
+      "split_point": [1.38, 5.49, 1.22]
     },
     {
       "name": "arm_right_lower",
@@ -235,6 +242,30 @@
         "radius": 0.21,
         "half_width": 0.24
       }
+    }
+  ],
+  "neutral_stance": {
+    "depth": 0.83,
+    "half_spread": 0.16
+  },
+  "pod_endplates": [
+    {
+      "center": [-1.37, 6.61, 2.425],
+      "size": [0.71, 0.75],
+      "slopes": [0.015, -0.06]
+    },
+    {
+      "center": [1.68, 6.64, 2.655],
+      "size": [0.73, 0.76],
+      "slopes": [0.14, -0.1]
+    }
+  ],
+  "nose_lenses": [
+    {
+      "center": [0.532, 5.19, -0.912],
+      "size": [0.388, 0.085],
+      "slopes": [-0.04, -1.08],
+      "front_lens": true
     }
   ]
 }

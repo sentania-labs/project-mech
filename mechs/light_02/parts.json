@@ -24,9 +24,9 @@
       "name": "arm_left_upper",
       "parent": "torso",
       "pivot": [
-        -1.16,
-        5.55,
-        0.82
+        -1.38,
+        5.43,
+        0.87
       ],
       "location": "arm_left"
     },
@@ -44,9 +44,9 @@
       "name": "arm_right_upper",
       "parent": "torso",
       "pivot": [
-        1.38,
-        5.49,
-        1.22
+        1.6,
+        5.4,
+        1.16
       ],
       "location": "arm_right"
     },
@@ -74,9 +74,9 @@
       "name": "leg_left_lower",
       "parent": "leg_left_upper",
       "pivot": [
-        -1.33,
-        2.46,
-        0.48
+        -0.189124,
+        2.361181,
+        -0.281325
       ],
       "location": "leg_left"
     },
@@ -84,9 +84,9 @@
       "name": "leg_left_foot",
       "parent": "leg_left_lower",
       "pivot": [
-        -2.24,
-        0.5,
-        0.71
+        -0.28,
+        0.495894,
+        0.83
       ],
       "location": "leg_left"
     },
@@ -104,9 +104,9 @@
       "name": "leg_right_lower",
       "parent": "leg_right_upper",
       "pivot": [
-        1.94,
-        2.54,
-        0.01
+        1.098664,
+        2.349516,
+        -0.147847
       ],
       "location": "leg_right"
     },
@@ -114,9 +114,9 @@
       "name": "leg_right_foot",
       "parent": "leg_right_lower",
       "pivot": [
-        2.34,
+        1.19,
         0.46,
-        -0.21
+        0.83
       ],
       "location": "leg_right"
     }
