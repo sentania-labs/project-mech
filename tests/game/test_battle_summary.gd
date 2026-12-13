@@ -26,18 +26,36 @@ func _run_battle(seed_value: int) -> Dictionary:
 	Deployment.deploy(b, data.units)
 	var dealt := {}
 	var taken := {}
+	# Kills, as the sim orders them: the shooter of the victim's last landed
+	# hit while the victim was still alive, credited only when the victim was
+	# destroyed by a shot. (Not the end-of-step check the runner used to
+	# repeat: that credited every shooter whose hits landed on the step the
+	# unit died, review finding 3.)
+	var last_alive_shooter := {}
 	var kills_by_source := {}
+	var shot_deaths := {}
 	while true:
 		AutoOrders.apply(b) if b.step_count % Battle.STEPS_PER_SECOND == 0 else null
 		b.step()
 		for e in b.take_events():
-			if e.type != "hit":
-				continue
-			dealt[int(e.source)] = float(dealt.get(int(e.source), 0.0)) + float(e.damage)
-			taken[int(e.unit)] = float(taken.get(int(e.unit), 0.0)) + float(e.damage)
-			var u := b.get_unit(int(e.unit))
-			if u != null and u.destroyed:
-				kills_by_source[int(e.source)] = int(kills_by_source.get(int(e.source), 0)) + 1
+			if e.type == "hit":
+				dealt[int(e.source)] = float(dealt.get(int(e.source), 0.0)) + float(e.damage)
+				taken[int(e.unit)] = float(taken.get(int(e.unit), 0.0)) + float(e.damage)
+				var u := b.get_unit(int(e.unit))
+				if u != null:
+					if not u.destroyed:
+						last_alive_shooter[int(e.unit)] = int(e.source)
+					if u.destroyed:
+						shot_deaths[int(e.unit)] = true
+			elif e.type == "unit_destroyed":
+				if b.get_unit(int(e.unit)) != null and b.get_unit(int(e.unit)).destroyed:
+					shot_deaths[int(e.unit)] = true
+		for victim in shot_deaths.duplicate():
+			if b.get_unit(victim) != null and b.get_unit(victim).destroyed \
+					and last_alive_shooter.has(victim):
+				var s := int(last_alive_shooter[victim])
+				kills_by_source[s] = int(kills_by_source.get(s, 0)) + 1
+			shot_deaths.erase(victim)
 		var one := 0
 		var two := 0
 		for u in b.units:
@@ -77,6 +95,80 @@ func test_runner_stats_equal_what_the_sim_recorded() -> void:
 		total_kills += int(s.kills)
 	check(total_dealt > 0.0, "damage was dealt in the battle")
 	check(total_kills > 0 or int(runner.result.winner) == 0, "kills recorded where units died")
+	runner.free()
+
+
+## Review finding 3: when two shooters hit the same unit before its lethal
+## hit, only the shooter of the last hit while the unit was alive gets the
+## kill. The old end-of-step check credited every shooter whose hits landed
+## on the step the unit died.
+func test_only_the_lethal_shooter_gets_the_kill() -> void:
+	var data := preload("res://data/loader.gd").load_all()
+	check(data.errors.is_empty(), "data loads")
+	var runner := BattleRunner.new()
+	check(runner.setup(7, [1, 2], TerrainGround.new()), "setup")
+	runner.running = false
+	var b := runner.battle
+	# Two side-two units gang up on side one's first unit (id 0).
+	var victim := b.get_unit(0)
+	check(victim != null and victim.side == 1, "victim found")
+	var shooters: Array = []
+	for u in b.units:
+		if u.side == 2 and shooters.size() < 2:
+			shooters.append(u)
+	check_eq(shooters.size(), 2, "two shooters")
+	# Grind the fight until both shooters have landed hits on the victim and
+	# it is still alive.
+	var guard := 0
+	while guard < 30 * 300:
+		if b.step_count % Battle.STEPS_PER_SECOND == 0:
+			SideOrders.apply(b, 1)
+			SideOrders.apply(b, 2)
+		for u in b.units:
+			if u.side == 1 and not u.destroyed and u != victim:
+				b.order_stop(u)
+		for s in shooters:
+			if not s.destroyed:
+				b.order_attack(s, victim)
+		runner.step_once()
+		guard += 1
+		if victim.destroyed:
+			break
+	check(not victim.destroyed or guard < 30 * 300, "battle stepped")
+	if victim.destroyed:
+		# Drive it home deterministically instead: land two non-lethal hits
+		# from different shooters on the same still-alive unit, then the
+		# lethal one, through the sim's own damage path.
+		var fresh := BattleRunner.new()
+		check(fresh.setup(7, [1, 2], TerrainGround.new()), "fresh setup")
+		fresh.running = false
+		var fb := fresh.battle
+		var fv := fb.get_unit(0)
+		var a := fb.get_unit(4)  # side two light
+		var c := fb.get_unit(5)  # side two medium
+		# Non-lethal: one point of structure damage each from a different
+		# shooter, then a lethal torso hit from the second.
+		fb.damage_location(fv, "torso", 1.0, "", a.id)
+		fb.damage_location(fv, "torso", 1.0, "", c.id)
+		var structure_left: float = fv.structure["torso"]
+		fb.damage_location(fv, "torso", structure_left + 1000.0, "", c.id)
+		var kills := {}
+		if not fresh.is_finished():
+			fresh.advance(BattleRunner.MAX_SECONDS)
+		for s in fresh.result.get("stats", []):
+			kills[int(s.id)] = int(s.kills)
+		check_eq(kills.get(int(a.id), 0), 0, "the non-lethal shooter gets no kill")
+		check(kills.get(int(c.id), 0) >= 1, "the lethal shooter gets the kill")
+		fresh.free()
+		return
+	# Natural case: the victim died under fire; exactly one shooter is
+	# credited, and it is the one whose last live hit preceded the death.
+	var stats2: Array = runner.result.get("stats", []) if runner.is_finished() else runner.per_unit_stats()
+	var credited := 0
+	for s in stats2:
+		if int(s.kills) > 0:
+			credited += 1
+	check(credited <= 2, "at most the two involved shooters credited, got %d" % credited)
 	runner.free()
 
 

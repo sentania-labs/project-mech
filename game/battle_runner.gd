@@ -59,7 +59,8 @@ func setup(seed_value: int, sides_on_auto: Array[int], ground_provider: Object =
 	battle = Battle.new(seed_value, data.weapons, ground)
 	_dealt.clear()
 	_taken.clear()
-	_hits.clear()
+	_last_alive_shooter.clear()
+	_shot_deaths.clear()
 	Deployment.deploy(battle, data.units)
 	auto_sides = sides_on_auto
 	_snapshot()
@@ -191,9 +192,11 @@ func survivors() -> Array[Dictionary]:
 ## Per-unit end-of-battle record for every unit, from the battle's own state
 ## and the damage events accumulated while stepping: {id, side, name, class,
 ## dealt, taken, lost, kills, survived}. `dealt`/`taken` sum the landed shot
-## damage per unit; `lost` counts destroyed locations; `kills` counts enemy
-## units this unit's landed shots destroyed (its last hit on a unit that was
-## alive before the hit gets the kill).
+## damage per unit; `lost` counts destroyed locations; `kills` credits the
+## shooter whose last landed hit on a unit was still the one that ended it:
+## the shooter of the last hit while the unit was alive, credited only when
+## that unit's destruction came from a hit (review finding 3: earlier
+## nonlethal hits by another shooter no longer steal the kill).
 ## Order: side one's units, then side two's, as deployed.
 func per_unit_stats() -> Array[Dictionary]:
 	var out: Array[Dictionary] = []
@@ -202,31 +205,43 @@ func per_unit_stats() -> Array[Dictionary]:
 			"class": String(u.definition["class"]), "dealt": float(_dealt.get(u.id, 0.0)),
 			"taken": float(_taken.get(u.id, 0.0)),
 			"lost": u.destroyed_parts.size(), "kills": 0, "survived": not u.destroyed})
-	for e in _hits:
-		var src := int(e.source)
-		var tgt := int(e.unit)
-		if src < 0 or tgt < 0 or src >= out.size() or tgt >= out.size():
+	for victim in _last_alive_shooter:
+		if not battle.units[victim].destroyed or not _shot_deaths.has(victim):
 			continue
-		if out[tgt].survived or not e.get("destroyed", false):
-			continue
-		out[src].kills += 1
+		var src := int(_last_alive_shooter[victim])
+		if src >= 0 and src < out.size():
+			out[src].kills += 1
 	return out
 
 
-## The landed damage events so far, oldest first: the runner keeps the numbers
-## as they land because Battle takes its events each step.
-var _hits: Array[Dictionary] = []
+## The runner keeps the damage numbers as they land because Battle takes its
+## events each step. Kills track the shooter of each unit's last hit while it
+## was still alive.
+## victim id -> shooter of its last landed hit while it was alive.
+var _last_alive_shooter: Dictionary = {}
+## victim ids the runner saw destroyed by a shot (a hit or part loss), so a
+## kill is never credited for a non-shot destruction.
+var _shot_deaths: Dictionary = {}
 
 
 func _record_events(events: Array[Dictionary]) -> void:
 	for e in events:
-		if e.type != "hit":
-			continue
-		var src := int(e.source)
-		var tgt := int(e.unit)
-		if src >= 0:
-			_dealt[src] = float(_dealt.get(src, 0.0)) + float(e.damage)
-		_taken[tgt] = float(_taken.get(tgt, 0.0)) + float(e.damage)
-		var u := battle.get_unit(tgt)
-		e["destroyed"] = u != null and u.destroyed
-		_hits.append(e)
+		match String(e.get("type", "")):
+			"hit":
+				var src := int(e.source)
+				var tgt := int(e.unit)
+				if src >= 0:
+					_dealt[src] = float(_dealt.get(src, 0.0)) + float(e.damage)
+				_taken[tgt] = float(_taken.get(tgt, 0.0)) + float(e.damage)
+				var u := battle.get_unit(tgt)
+				e["destroyed"] = u != null and u.destroyed
+				# The shooter of the last hit while the unit lived gets the
+				# kill when the destruction came from shots (review finding 3).
+				if u != null and not u.destroyed and src >= 0:
+					_last_alive_shooter[tgt] = src
+				if u != null and u.destroyed:
+					_shot_deaths[tgt] = true
+			"unit_destroyed":
+				var vid := int(e.unit)
+				if battle.get_unit(vid) != null and battle.get_unit(vid).destroyed:
+					_shot_deaths[vid] = true
