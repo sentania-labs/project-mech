@@ -259,6 +259,19 @@ func set_leg_destroyed(side: String, destroyed: bool) -> void:
 	(_legs[side] as Leg).destroyed = destroyed
 
 
+## Pose `node` in place of one leg part ("upper", "lower" or "foot") from now
+## on, for example an empty stand-in once the real part has been knocked off.
+func replace_leg_part(side: String, part: String, node: Node3D) -> void:
+	var leg: Leg = _legs[side]
+	match part:
+		"upper":
+			leg.upper = node
+		"lower":
+			leg.lower = node
+		"foot":
+			leg.foot = node
+
+
 func is_leg_destroyed(side: String) -> bool:
 	return (_legs[side] as Leg).destroyed
 
