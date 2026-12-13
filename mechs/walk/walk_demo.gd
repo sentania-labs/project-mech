@@ -1,21 +1,28 @@
 extends Node3D
 ## Walk demo: light_01 and light_02 walk a loop over flat ground and across a
 ## ramped block. Each walker drives itself toward a point ahead on the loop.
+## On the long straight after the ramp light_01 runs up to RUN_SPEED and then
+## slows back to a walk (walk -> run -> walk).
 ##
 ## Environment (for tools/capture_video.sh):
 ##   WALK_DEMO_VIEW   three_quarter (default) | side | overview
 ##   WALK_DEMO_FOCUS  light_01 (default) | light_02
 ##   WALK_DEMO_LIMP   seconds after which light_02 loses its left leg (off by default)
 ##   WALK_DEMO_SPEED  cruise speed in m/s (default 3.0)
+##   WALK_DEMO_RUN    run speed for light_01's run pass in m/s (default 20, 0 = no run)
 ##   WALK_DEMO_DEBUG  1 draws the solved joint lines over the model
 
 const STRAIGHT_START := -4.0
-const STRAIGHT_END := 30.0
+const STRAIGHT_END := 150.0
+## Path distance where light_01 starts and stops running.
+const RUN_FROM := 34.0
+const RUN_TO := 112.0
 const RADIUS := 8.0
 const LOOKAHEAD := 5.0
 
 @export var cruise_speed := 3.0
 @export var limp_after := 0.0
+@export var run_speed := 20.0
 @export var view := "three_quarter"
 @export var focus := "light_01"
 
@@ -37,6 +44,8 @@ func _ready() -> void:
 	focus = OS.get_environment("WALK_DEMO_FOCUS") if OS.has_environment("WALK_DEMO_FOCUS") else focus
 	if OS.has_environment("WALK_DEMO_LIMP"):
 		limp_after = float(OS.get_environment("WALK_DEMO_LIMP"))
+	if OS.has_environment("WALK_DEMO_RUN"):
+		run_speed = float(OS.get_environment("WALK_DEMO_RUN"))
 	if OS.has_environment("WALK_DEMO_SPEED"):
 		cruise_speed = float(OS.get_environment("WALK_DEMO_SPEED"))
 	_build_path()
@@ -65,7 +74,10 @@ func _physics_process(delta: float) -> void:
 		var aim := _point_at(_progress[i] + LOOKAHEAD)
 		var to := aim - w.global_position
 		to.y = 0.0
-		w.desired_velocity = to.normalized() * cruise_speed
+		var speed := cruise_speed
+		if w.mech_id == "light_01" and run_speed > 0.0 and _progress[i] > RUN_FROM and _progress[i] < RUN_TO:
+			speed = run_speed
+		w.desired_velocity = to.normalized() * speed
 	_place_camera(delta)
 	if _debug != null:
 		_draw_debug()
@@ -75,6 +87,9 @@ func _spawn(id: String, s: float) -> void:
 	var w := MechWalker.new()
 	w.name = id
 	w.ground = _ground
+	if id == "light_01":
+		w.max_speed = 22.0
+		w.acceleration = 8.0
 	var p := _point_at(s)
 	var ahead := _point_at(s + 1.0) - p
 	w.position = Vector3(p.x, 0.0, p.z)
@@ -137,13 +152,13 @@ func _closest_s(p: Vector3, near: float) -> float:
 func _build_ground() -> void:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
-	var x0 := -70.0
-	var z0 := -80.0
-	var size := 150.0
+	var x0 := -40.0
+	var z0 := -50.0
 	var step := 1.0
-	var n := int(size / step)
-	for iz in n:
-		for ix in n:
+	var nx := 210
+	var nz := 80
+	for iz in nz:
+		for ix in nx:
 			var quad := [Vector2(ix, iz), Vector2(ix + 1, iz), Vector2(ix + 1, iz + 1), Vector2(ix, iz + 1)]
 			var v: Array[Vector3] = []
 			for q in quad:
@@ -200,7 +215,7 @@ func _place_camera(delta: float) -> void:
 	if view == "side":
 		offset = Vector3(-17.0, 1.0, -1.0)
 	var want := target + Basis(Vector3.UP, _cam_yaw) * offset
-	_cam_pos = want if delta >= 1.0 else _cam_pos.lerp(want, clampf(delta * 3.0, 0.0, 1.0))
+	_cam_pos = want if delta >= 1.0 else _cam_pos.lerp(want, clampf(delta * 10.0, 0.0, 1.0))
 	_camera.global_position = _cam_pos
 	_camera.look_at(target)
 

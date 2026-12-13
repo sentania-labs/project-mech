@@ -9,7 +9,9 @@ extends RefCounted
 ## knee, backward for a reverse-jointed one). Out-of-reach targets clamp:
 ## the leg points straight at the target and stops at full length (or at the
 ## shortest fold for targets too close to the hip).
-## Returns {knee: Vector3, ankle: Vector3, reached: bool}.
+## Returns {knee, ankle, normal, reached}. `normal` is the leg-plane normal
+## (bend x hip-ankle direction); it stays well defined when the leg is
+## straight.
 static func solve(hip: Vector3, target: Vector3, l1: float, l2: float, pole: Vector3) -> Dictionary:
 	var to := target - hip
 	var d := to.length()
@@ -27,6 +29,7 @@ static func solve(hip: Vector3, target: Vector3, l1: float, l2: float, pole: Vec
 	return {
 		"knee": hip + dir * a + bend * h,
 		"ankle": hip + dir * d,
+		"normal": bend.cross(dir),
 		"reached": reached,
 	}
 
@@ -35,7 +38,10 @@ static func solve(hip: Vector3, target: Vector3, l1: float, l2: float, pole: Vec
 ## perpendicular to `dir`).
 static func frame(dir: Vector3, normal: Vector3) -> Basis:
 	var x := dir.normalized()
-	var z := (normal - x * normal.dot(x)).normalized()
+	var z := normal - x * normal.dot(x)
+	if z.length_squared() < 1e-10:
+		z = x.cross(Vector3.UP if absf(x.y) < 0.9 else Vector3.RIGHT)
+	z = z.normalized()
 	var y := z.cross(x)
 	return Basis(x, y, z)
 

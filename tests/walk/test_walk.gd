@@ -269,11 +269,16 @@ func test_destroyed_leg_limps() -> void:
 	var torso := limping.pelvis_node().get_node("torso") as Node3D
 	var torso_rest := torso.transform
 	var bad_lift := [0.0]
+	var pts := _mesh_points(limping.foot_node("left") as MeshInstance3D)
 	_walk(limping, Vector3.FORWARD, 5.0, 8.0, func() -> void:
-		var p := limping.foot_point("left")
-		var sole := limping.foot_node("left").global_position.y - 0.53
-		if not limping.is_planted("left"):
-			bad_lift[0] = maxf(bad_lift[0], sole - p.y))
+		if limping.is_planted("left"):
+			return
+		# Lowest point of the dragged foot above the (flat) ground.
+		var xf := limping.foot_node("left").global_transform
+		var low := INF
+		for v in pts:
+			low = minf(low, (xf * v).y)
+		bad_lift[0] = maxf(bad_lift[0], low))
 	check(limping.ground_speed() < healthy.ground_speed() * 0.4,
 			"limp speed %.2f vs healthy %.2f" % [limping.ground_speed(), healthy.ground_speed()])
 	check(limping.step_count("left") >= 2 and limping.step_count("right") >= 2, "limping mech did not step")
@@ -288,3 +293,241 @@ func _slope(grade: float, grade_z: float) -> WalkSlopedGround:
 	g.grade = grade
 	g.grade_z = grade_z
 	return g
+
+
+# --- Review fixes (one regression test per finding) -------------------------
+
+# Finding 1: sim-driven sprint to 22 m/s. Planted feet must never slide and
+# the pelvis must not collapse.
+func test_review_1_sim_driven_sprint_keeps_planted_feet() -> void:
+	var w := _make_walker("light_01")
+	w.self_drive = false
+	var speed := 0.0
+	var last := {}
+	var min_pelvis := [INF]
+	for i in int(5.0 / DT):
+		speed = minf(speed + 11.0 * DT, 22.0)
+		w.position += Vector3.FORWARD * speed * DT
+		w.tick(DT)
+		min_pelvis[0] = minf(min_pelvis[0], w.pelvis_node().global_position.y)
+		for side in MechWalker.SIDES:
+			var pos := w.foot_node(side).global_position
+			if w.is_planted(side):
+				check(w.leg_reached(side), "planted %s leg out of reach at %.2f s" % [side, i * DT])
+				if last.has(side):
+					check(pos.distance_to(last[side]) < 0.001,
+							"planted %s foot slid %.3f m at %.2f s" % [side, pos.distance_to(last[side]), i * DT])
+				last[side] = pos
+			else:
+				last.erase(side)
+	check(min_pelvis[0] > 2.6, "pelvis fell to %.2f m" % min_pelvis[0])
+	check_eq(w.emergency_lifts, 0, "steps forced by lost reach during a smooth sprint")
+	w.free()
+
+
+# Finding 1, the hard case: the display position jumps. A planted foot that
+# cannot be reached lifts; it is never dragged.
+func test_review_1_position_jump_never_drags_planted_foot() -> void:
+	var w := _make_walker("light_01")
+	w.self_drive = false
+	w.tick(DT)
+	var before := {}
+	for side in MechWalker.SIDES:
+		before[side] = w.foot_node(side).global_position
+	w.position += Vector3(0, 0, -9.0)
+	w.tick(DT)
+	for side in MechWalker.SIDES:
+		var pos := w.foot_node(side).global_position
+		if w.is_planted(side):
+			check(pos.distance_to(before[side]) < 0.001, "planted %s foot dragged %.2f m" % [side, pos.distance_to(before[side])])
+	w.free()
+
+
+# Finding 2: stop and restart, and a sudden speed change, at 60 Hz. Feet
+# alternate strictly and never both swing at walking speed.
+func test_review_2_restart_and_speed_change_keep_alternation() -> void:
+	var dt := 1.0 / 60.0
+	for profile in [[3.0, 0.0, 3.0], [1.0, 5.0, 5.0]]:
+		var w := _make_walker("light_01")
+		var order: Array[String] = []
+		w.step_started.connect(func(side: String) -> void: order.append(side))
+		var both_up := 0
+		for i in int(6.0 / dt):
+			var t := i * dt
+			var v: float = profile[0] if t < 2.267 else (profile[1] if t < 3.017 else profile[2])
+			w.desired_velocity = Vector3.FORWARD * v
+			w.tick(dt)
+			if not w.is_planted("left") and not w.is_planted("right"):
+				both_up += 1
+		check_eq(both_up, 0, "both feet in swing (profile %s), ticks" % str(profile))
+		for i in range(1, order.size()):
+			check(order[i] != order[i - 1], "%s lifted twice in a row (profile %s, step %d)" % [order[i], str(profile), i])
+		w.free()
+
+
+# Finding 3: no part of a foot goes below the ground, damaged foot included,
+# while crossing the ramp.
+func test_review_3_feet_never_cut_into_ground() -> void:
+	var ground := WalkRampGround.new()
+	for damaged in [false, true]:
+		var w := _make_walker("light_02", ground)
+		w.global_position = Vector3(-2, 0, 0)
+		w.rotation.y = -PI / 2
+		w.reset_stance()
+		if damaged:
+			w.set_leg_destroyed("left", true)
+		var verts := {}
+		for side in MechWalker.SIDES:
+			verts[side] = _mesh_points(w.foot_node(side) as MeshInstance3D)
+		var worst := [0.0, ""]
+		for i in int((40.0 if damaged else 10.0) / DT):
+			w.desired_velocity = Vector3.RIGHT * 3.0
+			w.tick(DT)
+			if i % 2 != 0:
+				continue
+			for side in MechWalker.SIDES:
+				var xf := w.foot_node(side).global_transform
+				for v in verts[side]:
+					var p: Vector3 = xf * v
+					var depth := ground.height_at(p.x, p.z) - p.y
+					if depth > worst[0]:
+						worst[0] = depth
+						worst[1] = "%s foot at x=%.1f" % [side, p.x]
+		check(w.global_position.x > 26.0, "did not cross the ramp (x=%.1f)" % w.global_position.x)
+		check(worst[0] < 0.03, "%s: foot %.2f m into the ground (%s)" % ["damaged" if damaged else "healthy", worst[0], worst[1]])
+		w.free()
+
+
+# Finding 4: a layout whose rest legs are dead straight, with an explicit knee
+# direction, still poses with proper rotations.
+func test_review_4_straight_rest_legs_pose_cleanly() -> void:
+	var model := Node3D.new()
+	model.name = "Model"
+	var parts := [
+		["pelvis", null, Vector3(0, 4.2, 0)],
+		["leg_left_upper", "pelvis", Vector3(-0.6, 4.0, 0)],
+		["leg_left_lower", "leg_left_upper", Vector3(-0.6, 2.25, 0)],
+		["leg_left_foot", "leg_left_lower", Vector3(-0.6, 0.5, 0)],
+		["leg_right_upper", "pelvis", Vector3(0.6, 4.0, 0)],
+		["leg_right_lower", "leg_right_upper", Vector3(0.6, 2.25, 0)],
+		["leg_right_foot", "leg_right_lower", Vector3(0.6, 0.5, 0)],
+	]
+	var nodes := {}
+	var entries := []
+	for p in parts:
+		var n := Node3D.new()
+		n.name = p[0]
+		var parent: Node3D = model if p[1] == null else nodes[p[1]]
+		var parent_pivot: Vector3 = Vector3.ZERO if p[1] == null else parts.filter(func(q: Array) -> bool: return q[0] == p[1])[0][2]
+		n.position = (p[2] as Vector3) - parent_pivot
+		parent.add_child(n)
+		nodes[p[0]] = n
+		entries.append({"name": p[0], "parent": p[1], "pivot": [p[2].x, p[2].y, p[2].z], "location": "torso"})
+	var w := MechWalker.new()
+	w.auto_tick = false
+	(Engine.get_main_loop() as SceneTree).root.add_child(w)
+	w.add_child(model)
+	w.setup(model, {"knee_direction": "forward", "parts": entries})
+	_walk(w, Vector3.FORWARD, 2.0, 3.0, func() -> void:
+		for side in MechWalker.SIDES:
+			var lower := w.foot_node(side).get_parent() as Node3D
+			var upper := lower.get_parent() as Node3D
+			for n in [upper, lower]:
+				check(absf((n as Node3D).global_basis.determinant() - 1.0) < 1e-3, "%s basis is not a rotation" % n.name)
+			var mid := (upper.global_position + w.foot_node(side).global_position) * 0.5
+			check((lower.global_position - mid).dot(Vector3.FORWARD) > 0.0, "%s knee not bent forward" % side))
+	w.free()
+
+
+# Finding 5: losing a leg slows a mech that was already walking slowly.
+func test_review_5_damage_slows_slow_walker() -> void:
+	var w := _make_walker("light_01")
+	_walk(w, Vector3.FORWARD, 1.0, 6.0)
+	var before := w.ground_speed()
+	w.set_leg_destroyed("left", true)
+	_walk(w, Vector3.FORWARD, 1.0, 6.0)
+	check(w.ground_speed() < before * 0.4, "speed %.2f before damage, %.2f after" % [before, w.ground_speed()])
+	w.free()
+
+
+func _mesh_points(mi: MeshInstance3D) -> PackedVector3Array:
+	var out := PackedVector3Array()
+	for s in mi.mesh.get_surface_count():
+		var arr: PackedVector3Array = mi.mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX]
+		for i in range(0, arr.size(), 3):
+			out.append(arr[i])
+	return out
+
+
+# --- Run gait -----------------------------------------------------------------
+
+# Walk, run up to 22 m/s, back to a walk. Planted feet never slide, every
+# planted leg reaches, the run has a flight phase, the walk does not.
+func test_walk_run_walk_no_slide() -> void:
+	var w := _make_walker("light_01")
+	w.max_speed = 22.0
+	w.acceleration = 11.0
+	var last := {}
+	var flight := {"walk": 0, "run": 0}
+	var lean := {"walk": 0.0, "run": 0.0}
+	var strides := {"walk": [], "run": []}
+	w.step_landed.connect(func(_s: String, a: Vector3, b: Vector3) -> void:
+		var key := "run" if w.ground_speed() > 15.0 else ("walk" if w.ground_speed() < 3.5 else "")
+		if key != "":
+			strides[key].append(Vector2(b.x - a.x, b.z - a.z).length()))
+	for i in int(14.0 / DT):
+		var t := i * DT
+		var want := 3.0 if t < 3.0 or t > 9.0 else 22.0
+		w.desired_velocity = Vector3.FORWARD * want
+		w.tick(DT)
+		var key := ""
+		if w.ground_speed() > 15.0:
+			key = "run"
+		elif w.ground_speed() < 3.5 and w.ground_speed() > 2.5:
+			key = "walk"
+		if key != "":
+			if not w.is_planted("left") and not w.is_planted("right"):
+				flight[key] += 1
+			lean[key] = maxf(lean[key], w.pelvis_node().global_basis.z.normalized().y)
+		for side in MechWalker.SIDES:
+			var pos := w.foot_node(side).global_position
+			if w.is_planted(side):
+				check(w.leg_reached(side), "planted %s leg out of reach at %.2f s (%.1f m/s)" % [side, t, w.ground_speed()])
+				if last.has(side):
+					check(pos.distance_to(last[side]) < 0.001,
+							"planted %s foot slid %.3f m at %.2f s" % [side, pos.distance_to(last[side]), t])
+				last[side] = pos
+			else:
+				last.erase(side)
+	check(flight.run > 3, "no flight phase while running (%d frames)" % flight.run)
+	check_eq(flight.walk, 0, "frames with both feet up while walking")
+	check_eq(w.emergency_lifts, 0, "forced steps")
+	check(lean.run > lean.walk + 0.08, "run lean %.2f not clearly above walk lean %.2f" % [lean.run, lean.walk])
+	check(strides.run.size() >= 3 and strides.walk.size() >= 3, "too few strides %s" % str(strides))
+	if strides.run.size() > 0 and strides.walk.size() > 0:
+		check(strides.run.max() > strides.walk.max() * 1.6, "run strides %s not longer than walk %s" % [str(strides.run), str(strides.walk)])
+	check(w.ground_speed() < 3.5, "did not slow back to a walk")
+	w.free()
+
+
+func test_gait_blends_walk_to_run_by_speed() -> void:
+	var w := _make_walker("light_01")
+	check_eq(w.run_blend(3.0), 0.0, "run blend at 3 m/s")
+	check_eq(w.run_blend(22.0), 1.0, "run blend at 22 m/s")
+	var prev := -1.0
+	var walk_stride: float = 3.0 * float(w.gait_timing(3.0).cycle)
+	for v: float in [3.0, 5.0, 6.0, 7.0, 8.0, 12.0, 22.0]:
+		var timing := w.gait_timing(v)
+		var stance: float = w.stance_length_for(v) / v
+		var swing: float = timing.left
+		# Walking keeps double support; running has the swing outlast the stance.
+		if v <= 5.0:
+			check(swing < stance, "%.0f m/s: swing %.2f >= stance %.2f" % [v, swing, stance])
+		if v >= 12.0:
+			check(swing > stance, "%.0f m/s: no flight (swing %.2f, stance %.2f)" % [v, swing, stance])
+		# Stance (foot travel under the hip) never shrinks as speed rises.
+		check(w.stance_length_for(v) >= prev, "stance shrinks at %.0f m/s" % v)
+		prev = w.stance_length_for(v)
+	var run_stride: float = 22.0 * float(w.gait_timing(22.0).cycle)
+	check(run_stride > walk_stride * 1.6, "run stride %.1f m vs walk %.1f m" % [run_stride, walk_stride])
+	w.free()
