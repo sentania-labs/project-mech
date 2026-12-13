@@ -3,8 +3,17 @@ extends Node3D
 ## Code-driven walk and run for a mech built from rigid parts
 ## (mechs/<id>/<id>.glb plus parts.json). No skeleton, no animation data:
 ## every frame this node places the feet on the ground, steps them, solves
-## both legs with two-bone IK and moves the pelvis. Torso, head and arms ride
-## on the pelvis and are never posed here.
+## both legs with two-bone IK and moves the pelvis. The upper body rides on
+## the pelvis with a little life of its own: while walking with nothing to
+## aim at the torso (and the head on it) turns slowly left and right as the
+## pilot scans the ground; the arms swing from the shoulder in time with the
+## opposite leg, and in the run the shoulders counter-rotate against the
+## hips. Anything that aims the torso or an arm says so (set_torso_aiming,
+## set_arm_aiming) and that part blends back to straight ahead and holds.
+##
+## Feet: each foot is planted along the direction of travel. A model whose
+## rest pose turns a foot in or out (measured from the sole, foot_rest_yaw)
+## gets that turn taken out per side, so both feet point where it walks.
 ##
 ## The walker node itself is the mech's ground frame: its x, z is where the
 ## mech stands, its rotation.y is the heading (same convention as the
@@ -25,6 +34,10 @@ signal step_started(side: String)
 signal step_landed(side: String, from_point: Vector3, to_point: Vector3)
 
 const SIDES: Array[String] = ["left", "right"]
+## Leg length (m) the gait and upper-body settings are tuned for. Longer legs
+## scale times by sqrt(leg / REFERENCE_LEG) (see MechDisplay.scale_gait) and
+## swing and scan by its inverse.
+const REFERENCE_LEG := 4.1
 
 ## Mech id under res://mechs/. Loaded in _ready unless setup() ran first.
 @export var mech_id := ""
@@ -73,6 +86,23 @@ const SIDES: Array[String] = ["left", "right"]
 @export var run_lean_deg := 8.0
 @export var run_crouch := 0.3
 
+@export_group("Upper body")
+## Torso scan: furthest turn either side of straight ahead, and the fastest
+## it turns (degrees, degrees per second, at the reference leg length).
+@export var scan_limit_deg := 14.0
+@export var scan_rate_deg := 9.0
+## Seed for the scan's choice of where to look and for how long.
+@export var scan_seed := 1
+## Arm swing from the shoulder at full stride, walking and running (degrees,
+## at the reference leg length; longer legs swing less).
+@export var arm_swing_walk_deg := 5.0
+@export var arm_swing_run_deg := 20.0
+## Hip turn toward the leading leg in the run; the shoulders turn against it.
+@export var hip_turn_run_deg := 5.0
+@export var counter_rotation := 0.6
+## Seconds to blend a part into or out of aiming.
+@export var aim_blend_time := 0.6
+
 @export_group("Body")
 @export var bob_height := 0.07
 @export var sway_width := 0.11
@@ -100,6 +130,10 @@ var knee_direction := 1
 ## Steps forced because the body moved out of a planted foot's reach.
 var emergency_lifts := 0
 
+## Rest yaw per foot mesh (by instance id), read once: models share their
+## imported meshes.
+static var _rest_yaw_cache := {}
+
 var _model: Node3D
 var _pelvis: Node3D
 var _pelvis_rest := Vector3.ZERO
@@ -123,6 +157,27 @@ var _run := 0.0
 var _phase := 0.0
 var _was_moving := false
 
+# Upper body.
+var _torso: Node3D
+var _torso_rest := Transform3D.IDENTITY
+var _arms := {}
+var _arm_rest := {}
+var _arm_aiming := {"left": false, "right": false}
+var _arm_lost := {"left": false, "right": false}
+var _arm_free := {"left": 1.0, "right": 1.0}
+var _arm_pitch := {"left": 0.0, "right": 0.0}
+var _torso_aiming := false
+var _torso_free := 1.0
+var _scan_rng := RandomNumberGenerator.new()
+var _scan_seeded := false
+var _scan_on := 0.0
+var _scan_yaw := 0.0
+var _scan_vel := 0.0
+var _scan_target := 0.0
+var _scan_hold := 0.0
+var _hip_yaw := 0.0
+var _torso_yaw := 0.0
+
 
 class Leg:
 	var side: String
@@ -138,6 +193,11 @@ class Leg:
 	var pole_local: Vector3
 	# Sole sample points relative to the ankle, in foot space.
 	var sole: PackedVector3Array
+	# The foot mesh's own turn in the rest pose (yaw, radians; + = toe to
+	# the left). Taken out when planting so the foot points along travel.
+	var rest_yaw := 0.0
+	# Forward offset of the ankle from the hip in the rest pose (m).
+	var rest_reach := 0.0
 	var destroyed := false
 	# Ground contact: the ground point under the ankle, the foot heading, and
 	# the fitted foot pose while planted.
@@ -232,7 +292,10 @@ func setup(model: Node3D, layout: Dictionary) -> void:
 		# even when the rest leg is dead straight.
 		leg.rest_normal = leg.pole_local.cross(line).normalized()
 		leg.sole = _sole_points(leg.foot, leg.ankle_rest.y)
+		leg.rest_yaw = foot_rest_yaw(leg.foot as MeshInstance3D)
+		leg.rest_reach = leg.hip_rest.z - leg.ankle_rest.z
 		_legs[side] = leg
+	_setup_upper_body(pivots)
 	_ready_to_walk = true
 	reset_stance()
 
@@ -253,6 +316,72 @@ func reset_stance() -> void:
 	_body_y = _target_body_height(0.0)
 	_body_vy = 0.0
 	_pose()
+
+
+## Something (the battle display) is aiming the torso: it blends back to
+## straight ahead over the hips and holds there; no scan, no counter-turn.
+func set_torso_aiming(aiming: bool) -> void:
+	_torso_aiming = aiming
+
+
+## An arm that aims or fires does not swing: it blends back to its rest pose.
+func set_arm_aiming(side: String, aiming: bool) -> void:
+	_arm_aiming[side] = aiming
+
+
+## A destroyed arm is gone: the walker stops posing it. (An arm node that
+## has been taken out of the model counts as lost without this call.)
+func set_arm_destroyed(side: String, destroyed: bool) -> void:
+	_arm_lost[side] = destroyed
+
+
+func is_arm_lost(side: String) -> bool:
+	if _arm_lost[side]:
+		return true
+	var arm: Node3D = _arms.get(side)
+	return arm == null or not is_instance_valid(arm) or not _model.is_ancestor_of(arm)
+
+
+## Torso turn (radians, + = to the left) against the heading, scan and run
+## counter-rotation together.
+func torso_yaw() -> float:
+	return _hip_yaw + _torso_yaw
+
+
+## Hip turn (radians) against the heading.
+func hip_yaw() -> float:
+	return _hip_yaw
+
+
+## The scan's own angle (radians) before blending; within scan_limit_deg.
+func scan_angle() -> float:
+	return _scan_yaw
+
+
+## Shoulder swing (radians, + = arm forward) applied this frame.
+func arm_pitch(side: String) -> float:
+	return _arm_pitch[side]
+
+
+## How far a foot is ahead of its hip, against the rest pose, in half
+## strides (about -1 at lift, +1 at landing).
+func leg_reach(side: String) -> float:
+	var leg: Leg = _legs[side]
+	var hip := _pelvis.global_transform * (leg.hip_rest - _pelvis_rest)
+	var fwd := Vector3(-sin(_yaw), 0.0, -cos(_yaw))
+	var half := maxf(_stance_length * 0.5, 0.25)
+	return clampf(((leg.ankle - hip).dot(fwd) - leg.rest_reach) / half, -1.3, 1.3)
+
+
+## Planted heading of the foot's sole (radians, world yaw) as fitted.
+func foot_yaw(side: String) -> float:
+	var leg: Leg = _legs[side]
+	return leg.yaw
+
+
+## Gait scale: leg length over REFERENCE_LEG (clamped like scale_gait).
+func gait_scale() -> float:
+	return clampf((_legs.left as Leg).leg_length() / REFERENCE_LEG, 0.5, 3.0)
 
 
 func set_leg_destroyed(side: String, destroyed: bool) -> void:
@@ -363,6 +492,7 @@ func tick(delta: float) -> void:
 	_update_motion(delta)
 	_update_gait(delta)
 	_update_body(delta)
+	_update_upper_body(delta)
 	_pose()
 
 
@@ -571,6 +701,7 @@ static func _sole_points(foot: Node3D, ankle_height: float) -> PackedVector3Arra
 # tilt from heights at toe, heel and both sides, then set it down so the
 # lowest sole point just touches. Returns {point, ankle, basis}.
 func _fit_plant(leg: Leg, point: Vector3, yaw: float) -> Dictionary:
+	yaw -= leg.rest_yaw
 	var flat := Basis(Vector3.UP, yaw)
 	var lo := leg.sole[0]
 	var hi := leg.sole[leg.sole.size() - 1]
@@ -700,7 +831,7 @@ func _update_body(delta: float) -> void:
 
 func _pelvis_transform(y: float) -> Transform3D:
 	var yaw_basis := Basis(Vector3.UP, _yaw)
-	var basis := yaw_basis * Basis(Vector3.FORWARD, _roll) * Basis(Vector3.RIGHT, _lean)
+	var basis := yaw_basis * Basis(Vector3.UP, _hip_yaw) * Basis(Vector3.FORWARD, _roll) * Basis(Vector3.RIGHT, _lean)
 	var origin := global_position + yaw_basis * Vector3(_pelvis_rest.x + _sway, 0.0, _pelvis_rest.z + _surge)
 	origin.y = y
 	return Transform3D(basis, origin)
@@ -753,9 +884,166 @@ func _pose() -> void:
 		leg.lower.global_transform = Transform3D(
 				LegIK.bone_basis(rest_lower, leg.rest_normal, ankle - knee, normal), knee)
 		leg.foot.global_transform = Transform3D(leg.foot_basis, ankle)
+	_pose_upper_body()
+
+
+# --- Upper body -----------------------------------------------------------
+
+func _setup_upper_body(pivots: Dictionary) -> void:
+	_torso = _model.find_child("torso", true, false) as Node3D
+	if _torso != null:
+		_torso_rest = _torso.transform
+	_arms.clear()
+	_arm_rest.clear()
+	for side in SIDES:
+		var arm := _model.find_child("arm_%s_upper" % side, true, false) as Node3D
+		if arm != null:
+			_arms[side] = arm
+			_arm_rest[side] = arm.transform
+	_torso_yaw = 0.0
+	_hip_yaw = 0.0
+	_scan_seeded = false
+
+
+func _scan_pick() -> void:
+	var lim := deg_to_rad(scan_limit_deg)
+	if _scan_rng.randf() < 0.3:
+		_scan_target = 0.0
+	else:
+		# Mostly look the other way from where it looks now.
+		var side := -signf(_scan_yaw) if absf(_scan_yaw) > 0.02 else (1.0 if _scan_rng.randf() < 0.5 else -1.0)
+		if _scan_rng.randf() < 0.25:
+			side = -side
+		_scan_target = side * _scan_rng.randf_range(0.35, 1.0) * lim
+	_scan_hold = _scan_rng.randf_range(0.8, 3.5)
+
+
+# The pilot's scan: pick a bearing, turn to it at a slow, eased rate, hold a
+# while, pick the next. Seeded, so a run repeats exactly.
+func _update_scan(delta: float, inv: float) -> void:
+	if not _scan_seeded:
+		_scan_rng.seed = scan_seed
+		_scan_seeded = true
+		_scan_yaw = 0.0
+		_scan_vel = 0.0
+		_scan_target = 0.0
+		_scan_hold = _scan_rng.randf_range(0.5, 2.0)
+	var lim := deg_to_rad(scan_limit_deg)
+	var rate := deg_to_rad(scan_rate_deg) * inv
+	var err := _scan_target - _scan_yaw
+	if absf(err) < deg_to_rad(0.5):
+		_scan_hold -= delta
+		if _scan_hold <= 0.0:
+			_scan_pick()
+	var want_v := clampf(err * 1.5, -rate, rate)
+	_scan_vel = move_toward(_scan_vel, want_v, rate * 1.5 * delta)
+	_scan_yaw = clampf(_scan_yaw + _scan_vel * delta, -lim, lim)
+
+
+func _update_upper_body(delta: float) -> void:
+	var inv := 1.0 / sqrt(gait_scale())
+	var speed := ground_speed()
+	var go := clampf(speed / 0.8, 0.0, 1.0)
+	_update_scan(delta, inv)
+	_scan_on = move_toward(_scan_on, 1.0 if speed > 0.3 else 0.0, delta / 1.5)
+	var blend := delta / maxf(aim_blend_time, 0.01)
+	_torso_free = move_toward(_torso_free, 0.0 if _torso_aiming else 1.0, blend)
+	var reach := {}
+	for side in SIDES:
+		reach[side] = leg_reach(side) * go
+		_arm_free[side] = move_toward(_arm_free[side], 0.0 if _arm_aiming[side] else 1.0, blend)
+	# Light smoothing only: the swing must stay in time with the legs.
+	var f := clampf(delta * 25.0, 0.0, 1.0)
+	# Hips turn toward the leading leg in the run (left leg ahead: left hip
+	# forward, a turn to the right).
+	var hip := -deg_to_rad(hip_turn_run_deg) * inv * _run * (float(reach.left) - float(reach.right)) * 0.5
+	_hip_yaw = lerpf(_hip_yaw, hip, f)
+	var free := smoothstep(0.0, 1.0, _torso_free)
+	var scan := _scan_yaw * smoothstep(0.0, 1.0, _scan_on)
+	_torso_yaw = -_hip_yaw + free * (scan - counter_rotation * _run * _hip_yaw)
+	var amp := deg_to_rad(lerpf(arm_swing_walk_deg, arm_swing_run_deg, _run)) * inv
+	for side in SIDES:
+		var opposite := "right" if side == "left" else "left"
+		var want := amp * float(reach[opposite]) * smoothstep(0.0, 1.0, _arm_free[side])
+		if is_arm_lost(side):
+			want = 0.0
+		_arm_pitch[side] = lerpf(_arm_pitch[side], want, f)
+
+
+func _pose_upper_body() -> void:
+	if _torso != null and is_instance_valid(_torso):
+		_torso.transform = Transform3D(Basis(Vector3.UP, _torso_yaw) * _torso_rest.basis, _torso_rest.origin)
+	for side in _arms:
+		if is_arm_lost(side):
+			continue
+		var arm: Node3D = _arms[side]
+		var rest: Transform3D = _arm_rest[side]
+		arm.transform = Transform3D(Basis(Vector3.RIGHT, _arm_pitch[side]) * rest.basis, rest.origin)
 
 
 # --- Layout ---------------------------------------------------------------
+
+## The foot mesh's own turn in the model (yaw, radians, + = toe to the left,
+## the same sense as a heading): the direction of the long side of the
+## smallest rectangle round the bottom of the foot, read in the rest pose.
+## 0 when the sole has no clear long side (near square) or no mesh.
+static func foot_rest_yaw(foot: MeshInstance3D, xf: Transform3D = Transform3D.IDENTITY) -> float:
+	if foot == null or foot.mesh == null:
+		return 0.0
+	var cached := xf == Transform3D.IDENTITY
+	var key := foot.mesh.get_instance_id()
+	if cached and _rest_yaw_cache.has(key):
+		return _rest_yaw_cache[key]
+	var yaw := _sole_yaw(foot.mesh, xf)
+	if cached:
+		_rest_yaw_cache[key] = yaw
+	return yaw
+
+
+static func _sole_yaw(mesh: Mesh, xf: Transform3D) -> float:
+	var pts := PackedVector3Array()
+	var lo := INF
+	var hi := -INF
+	for s in mesh.get_surface_count():
+		for v in mesh.surface_get_arrays(s)[Mesh.ARRAY_VERTEX] as PackedVector3Array:
+			var w := xf * v
+			pts.append(w)
+			lo = minf(lo, w.y)
+			hi = maxf(hi, w.y)
+	var cut := lo + (hi - lo) * 0.3
+	var sole := PackedVector2Array()
+	for w in pts:
+		if w.y <= cut:
+			sole.append(Vector2(w.x, w.z))
+	sole = Geometry2D.convex_hull(sole)
+	if sole.size() < 3:
+		return 0.0
+	var best := 0.0
+	var best_area := INF
+	var ratio := 1.0
+	for i in 361:
+		var a := deg_to_rad(-45.0 + i * 0.25)
+		var c := cos(a)
+		var sn := sin(a)
+		var x0 := INF
+		var x1 := -INF
+		var z0 := INF
+		var z1 := -INF
+		for q in sole:
+			var x := q.x * c - q.y * sn
+			var z := q.x * sn + q.y * c
+			x0 = minf(x0, x)
+			x1 = maxf(x1, x)
+			z0 = minf(z0, z)
+			z1 = maxf(z1, z)
+		var area := (x1 - x0) * (z1 - z0)
+		if area < best_area:
+			best_area = area
+			best = a
+			ratio = (z1 - z0) / maxf(x1 - x0, 1e-6)
+	return best if ratio >= 1.15 else 0.0
+
+
 
 func _find_part(part_name: String) -> Node3D:
 	var node := _model.find_child(part_name, true, false) as Node3D

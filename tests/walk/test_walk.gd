@@ -283,7 +283,9 @@ func test_destroyed_leg_limps() -> void:
 			"limp speed %.2f vs healthy %.2f" % [limping.ground_speed(), healthy.ground_speed()])
 	check(limping.step_count("left") >= 2 and limping.step_count("right") >= 2, "limping mech did not step")
 	check(bad_lift[0] < 0.2, "destroyed leg lifted %.2f m instead of dragging" % bad_lift[0])
-	check(torso.transform.is_equal_approx(torso_rest), "walker moved the torso")
+	# The torso may turn (scan) but stays on its pivot and upright.
+	check(torso.transform.origin.is_equal_approx(torso_rest.origin), "walker moved the torso off its pivot")
+	check((torso.transform.basis * Vector3.UP).is_equal_approx(Vector3.UP), "walker tilted the torso")
 	healthy.free()
 	limping.free()
 

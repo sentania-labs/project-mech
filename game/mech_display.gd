@@ -110,6 +110,7 @@ func _build_model() -> void:
 	walker.self_drive = false
 	walker.auto_tick = false
 	walker.ground = ground
+	walker.scan_seed = 1 + unit_id
 	walker.rotation.y = heading
 	rig = walker
 	body.add_child(walker)
@@ -140,7 +141,7 @@ func _build_model() -> void:
 ## REFERENCE_LEG metres). Bigger mechs swing their legs like longer
 ## pendulums: times and the walk-to-run speeds scale with the square root of
 ## leg length, distances (bob, sway, crouch) with leg length.
-const REFERENCE_LEG := 4.1
+const REFERENCE_LEG := MechWalker.REFERENCE_LEG
 
 
 static func leg_length(layout: Dictionary) -> float:
@@ -300,6 +301,12 @@ func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) ->
 		heading = unit_heading
 		rig.rotation.y = heading
 		if walker != null and is_inside_tree():
+			# A unit with a target holds its torso and arms on it (the sim
+			# turns the whole unit to face it): no scan, no arm swing.
+			var aiming := u.order == SimUnit.Order.ATTACK
+			walker.set_torso_aiming(aiming)
+			for s in MechWalker.SIDES:
+				walker.set_arm_aiming(s, aiming)
 			walker.tick(delta)
 	sync_damage(u)
 	_step_collapse(delta)
@@ -486,6 +493,19 @@ func _settled_correction() -> Transform3D:
 		var c := WreckSettle.clearances(moved, ground)
 		c.sort()
 		var score := c[int(c.size() * 0.1)] + 2.0 * maxf(0.0, -c[0])
+		# A fall that leaves the feet hanging in the air (on its side across
+		# a slope) looks propped up: count it against that way.
+		var feet := PackedVector3Array()
+		for pair in samples:
+			var m: Variant = pair[0]
+			if is_instance_valid(m) and (m as Node3D).is_inside_tree() and String((m as Node).name).ends_with("_foot"):
+				var xf := world * (m as Node3D).global_transform
+				for p in pair[1]:
+					feet.append(xf * p)
+		if not feet.is_empty():
+			var fc := WreckSettle.clearances(feet, ground)
+			fc.sort()
+			score += maxf(0.0, fc[0] - 1.0)
 		if score < best:
 			best = score
 			best_delta = world
