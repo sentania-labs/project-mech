@@ -66,11 +66,13 @@ func test_assault_does_not_stall_against_a_disarmed_light() -> void:
 ## Finding: the light attacks a target inside its missile minimum while
 ## another enemy is within range. A light at 20 m from a foe whose gun has
 ## a 35 m minimum must not attack that foe; it steps out or picks another.
+## Reproduction: stock seed 29, light_02 targeting light_01 inside its
+## 35 m missile minimum from 25 s while another enemy was in missile range.
 func test_light_does_not_attack_inside_its_minimum_range() -> void:
 	var b := battle()
-	var scout := b.add_unit(def_of("light", "min_gun"), 1, Vector2.ZERO, 0.0)
-	var near_foe := b.add_unit(def_of("assault", "cannon"), 2, Vector2(20.0, 0.0), PI)
-	var far_foe := b.add_unit(def_of("assault", "cannon"), 2, Vector2(0.0, -150.0), PI)
+	var scout := b.add_unit(def_of("light", "min_gun", "torso"), 1, Vector2.ZERO, 0.0)
+	var near_foe := b.add_unit(def_of("light", "min_gun", "torso"), 2, Vector2(20.0, 0.0), PI)
+	var far_foe := b.add_unit(def_of("light", "min_gun", "torso"), 2, Vector2(0.0, -150.0), PI)
 	RoleOrders.apply(b)
 	var t: SimUnit = b.get_unit(scout.order_target) if scout.order == SimUnit.Order.ATTACK else null
 	if t != null:
