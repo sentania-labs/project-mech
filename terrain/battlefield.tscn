@@ -1,13 +1,27 @@
-[gd_scene load_steps=7 format=3]
+[gd_scene load_steps=9 format=3]
 
 [ext_resource type="Script" path="res://terrain/battlefield.gd" id="1"]
 [ext_resource type="Resource" path="res://terrain/battlefield_heightmap.res" id="2"]
 [ext_resource type="Shader" path="res://terrain/ground.gdshader" id="3"]
 [ext_resource type="Shader" path="res://terrain/water.gdshader" id="4"]
 
+[sub_resource type="FastNoiseLite" id="FractureNoise"]
+noise_type = 2
+seed = 7241
+frequency = 0.061
+fractal_type = 0
+cellular_return_type = 4
+
+[sub_resource type="NoiseTexture2D" id="RockFractures"]
+width = 256
+height = 256
+seamless = true
+noise = SubResource("FractureNoise")
+
 [sub_resource type="ShaderMaterial" id="GroundMaterial"]
 resource_local_to_scene = true
 shader = ExtResource("3")
+shader_parameter/rock_fractures = SubResource("RockFractures")
 
 [sub_resource type="ShaderMaterial" id="WaterMaterial"]
 shader = ExtResource("4")

@@ -62,19 +62,28 @@ static func _elevation(x: float, z: float, noise: FastNoiseLite) -> float:
 	lake_distance = maxf(0.0, lake_distance + 0.16 * broad + 0.13 * detail)
 	var lake_bed := -12.5 + 12.5 * pow(lake_distance, 1.8)
 	var lake_blend := 1.0 - smoothstep(1.06, 1.78, lake_distance)
-	height = lerpf(height, minf(height, lake_bed), lake_blend)
+	var lake_cut := lerpf(height, minf(height, lake_bed), lake_blend)
 
 	# A meandering channel stays shallow even where it crosses the map edge.
 	var river_z := z - 53.0
 	var river_x := 128.0 + 0.14 * river_z
 	river_x += 51.0 * sin(river_z * 0.009) + 23.0 * sin(river_z * 0.019)
 	river_x += 10.0 * sin((z + 235.0) * 0.027) + 12.0 * sin((z + 235.0) * 0.013)
-	var river_half_width := 25.0 + 5.0 * sin(river_z * 0.021)
+	var mouth := 1.0 - smoothstep(0.04, 0.30, absf(lake_distance - 1.0))
+	var river_half_width := 25.0 + 5.0 * sin(river_z * 0.021) + 9.0 * mouth
 	var river_distance := absf(x - river_x) / river_half_width
 	var bank_height := 5.4 * river_distance * river_distance / (1.0 + 0.72 * river_distance)
 	var river_bed := -1.25 + 0.35 * detail + bank_height
 	var river_blend := 1.0 - smoothstep(0.94, 5.1, river_distance)
-	return lerpf(height, minf(height, river_bed), river_blend)
+	var river_cut := lerpf(height, minf(height, river_bed), river_blend)
+
+	# Round the bank where the two cuts meet. The blend is local to the mouths.
+	var blend_range := 6.0 * mouth * (1.0 - smoothstep(0.9, 1.65, river_distance))
+	var surface_height := minf(lake_cut, river_cut)
+	if blend_range > 0.0:
+		var overlap := maxf(0.0, blend_range - absf(lake_cut - river_cut))
+		surface_height -= 0.25 * overlap * overlap / blend_range
+	return surface_height
 
 
 static func _hill(x: float, z: float, cx: float, cz: float, rx: float, rz: float,

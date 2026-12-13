@@ -4,8 +4,10 @@ extends Node3D
 
 
 func _ready() -> void:
+	if RenderingServer.get_current_rendering_method() != "gl_compatibility":
+		get_viewport().screen_space_aa = Viewport.SCREEN_SPACE_AA_FXAA
 	$Overview.look_at(Vector3(0, 21, -8))
-	$Hill.look_at(Vector3(-237, 55, -65))
+	$Hill.look_at(Vector3(-240, 56, -62))
 	$Shoreline.look_at(Vector3(151, 1, 139))
 	match OS.get_environment("TERRAIN_DEMO_VIEW"):
 		"hill": $Hill.make_current()

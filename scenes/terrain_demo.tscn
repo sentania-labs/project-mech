@@ -17,7 +17,7 @@ background_mode = 2
 sky = SubResource("Sky")
 ambient_light_source = 2
 ambient_light_color = Color(0.77, 0.83, 0.92, 1)
-ambient_light_energy = 0.66
+ambient_light_energy = 0.55
 ambient_light_sky_contribution = 0.0
 reflected_light_source = 2
 
@@ -30,22 +30,28 @@ script = ExtResource("2")
 environment = SubResource("Environment")
 
 [node name="Sun" type="DirectionalLight3D" parent="."]
-rotation = Vector3(-0.58, -0.87, 0)
+rotation = Vector3(-0.47, -0.87, 0)
 light_color = Color(1, 0.94, 0.83, 1)
-light_energy = 1.1
+light_energy = 1.18
 shadow_enabled = true
-directional_shadow_mode = 0
+shadow_bias = 0.72
+shadow_normal_bias = 3.5
+shadow_blur = 0.18
+shadow_opacity = 0.72
+directional_shadow_mode = 1
+directional_shadow_split_1 = 0.34
+directional_shadow_blend_splits = true
 directional_shadow_max_distance = 1480.0
 
 [node name="Overview" type="Camera3D" parent="."]
-position = Vector3(21, 854, 598)
+position = Vector3(21, 812, 730)
 projection = 1
 current = true
 size = 544.0
 far = 2400.0
 
 [node name="Hill" type="Camera3D" parent="."]
-position = Vector3(-112, 288, 173)
+position = Vector3(-335, 258, 141)
 projection = 1
 size = 185.0
 far = 2000.0
