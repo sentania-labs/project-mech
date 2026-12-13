@@ -1,10 +1,11 @@
 class_name MainMenu
 extends Control
-## scenes/main_menu.tscn: the start screen. The three play buttons replace
-## this scene with scenes/battle.tscn, started with the matching options;
-## LAN game opens scenes/lan_lobby.tscn.
+## scenes/main_menu.tscn: the start screen. The three play buttons open the
+## battle setup screen (scenes/battle_setup.tscn), which swaps itself for
+## scenes/battle.tscn once confirmed; LAN game opens scenes/lan_lobby.tscn.
 
 const BATTLE_SCENE := "res://scenes/battle.tscn"
+const SETUP_SCENE := "res://scenes/battle_setup.tscn"
 const LAN_LOBBY_SCENE := "res://scenes/lan_lobby.tscn"
 
 var _buttons: Array[Button] = []
@@ -35,9 +36,9 @@ func _ready() -> void:
 	gap.custom_minimum_size = Vector2(0, 16)
 	box.add_child(gap)
 
-	_add_button(box, "Play as side one", start_battle.bind(1, false))
-	_add_button(box, "Play as side two", start_battle.bind(2, false))
-	_add_button(box, "Watch automatic battle", start_battle.bind(1, true))
+	_add_button(box, "Play as side one", open_setup.bind(1))
+	_add_button(box, "Play as side two", open_setup.bind(2))
+	_add_button(box, "Watch automatic battle", open_auto_setup)
 	_add_button(box, "LAN game", func() -> void: get_tree().change_scene_to_file(LAN_LOBBY_SCENE))
 	_add_button(box, "Sound", _show_sound)
 	_add_button(box, "Quit", func() -> void: get_tree().quit())
@@ -61,17 +62,55 @@ func _show_sound() -> void:
 	_sound_panel.popup_centered()
 
 
-## Swap this scene for a fresh battle with the given options. The battle scene
-## is built unstarted so the options can be set before it runs.
-func start_battle(side: int, auto: bool) -> void:
+## Open the setup screen for the given side (the "Play as" buttons), or with
+## both sides on auto (the "Watch automatic battle" button).
+func open_setup(side: int) -> void:
+	_open_setup(side, false)
+
+
+func open_auto_setup() -> void:
+	_open_setup(1, true)
+
+
+func _open_setup(side: int, auto: bool) -> void:
+	var setup: Control = (load(SETUP_SCENE) as PackedScene).instantiate()
+	setup.player_side = side
+	setup.both_auto = auto
+	# The menu stays in the tree until the battle exists, so its handlers
+	# can reach it when the deferred signals fire.
+	setup.setup_confirmed.connect(_on_setup_confirmed.bind(setup, auto))
+	setup.setup_cancelled.connect(_on_setup_cancelled.bind(setup))
+	_swap_scene(setup)
+
+
+func _on_setup_confirmed(setup: Control, auto: bool) -> void:
+	start_battle(setup.player_side, auto, setup.seed_value)
+	setup.queue_free()
+
+
+func _on_setup_cancelled(setup: Control) -> void:
+	setup.queue_free()
+
+
+## Swap this scene for a fresh battle with the given options. The battle
+## scene is built unstarted so the options can be set before it runs. Called
+## by the setup screen's confirm handler while both screens are still in the
+## tree; they free themselves afterwards.
+func start_battle(side: int, auto: bool, seed_value: int = 7) -> void:
 	var battle: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
 	battle.autostart = false
 	battle.player_side = side
 	battle.both_auto = auto
-	var tree := get_tree()
-	var root := tree.root
-	tree.current_scene = null
-	root.add_child(battle)
-	tree.current_scene = battle
-	battle.start()
+	battle.seed_value = seed_value
+	_swap_scene(battle)
+	battle.call("start")
 	queue_free()
+
+
+## Make `node` the current scene in place of this one. Both stay in the tree
+## until the caller frees them.
+func _swap_scene(node: Node) -> void:
+	var tree := get_tree()
+	tree.current_scene = null
+	tree.root.add_child(node)
+	tree.current_scene = node

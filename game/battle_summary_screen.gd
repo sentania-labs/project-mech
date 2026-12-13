@@ -1,0 +1,195 @@
+## The after-battle summary scene: its own screen over nothing (the battle
+## scene has already gone), with the winner, the battle length and every
+## mech's record, and the three buttons. Reached through scenes/
+## battle_summary.tscn, which hosts this screen and swaps the scenes.
+class_name BattleSummaryScreen
+extends Control
+## The after-battle summary, shown when the battle ends in its own scene
+## (scenes/battle_summary.tscn), replacing the old small result panel. Shows
+## the winner, the battle length and every mech on both sides: damage dealt,
+## damage taken, locations lost, kills, and whether it survived. Buttons:
+## play again (same setup, new seed), same battle again (same seed), back to
+## start. Keyboard: Tab moves, Enter chooses, Esc goes back to start.
+
+signal play_again()      # same side and mode, a new seed
+signal same_battle()     # identical setup, identical seed
+signal back_to_start()
+
+var setup: BattleSetup
+var result: Dictionary = {}
+## True in a LAN joiner's battle: its ReplicaRunner never steps, so it has
+## no per-unit numbers. The summary then shows the winner and battle length
+## only, and offers only "Back to start".
+var joiner := false
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = UiTheme.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 40)
+	margin.add_theme_constant_override("margin_right", 40)
+	margin.add_theme_constant_override("margin_top", 30)
+	margin.add_theme_constant_override("margin_bottom", 30)
+	add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	margin.add_child(box)
+
+	_build_header(box)
+	_build_sides(box)
+	_build_footer(box)
+	_buttons[0].grab_focus()
+
+
+var _buttons: Array[Button] = []
+
+
+func _build_header(box: VBoxContainer) -> void:
+	var winner := int(result.get("winner", 0))
+	var title := Label.new()
+	if winner == 0:
+		title.text = "DRAW"
+		title.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
+	else:
+		title.text = "%s wins" % ResultPanel.side_name(winner).to_upper()
+		title.add_theme_color_override("font_color", MechDisplay.SIDE_COLOURS[winner])
+	title.add_theme_font_size_override("font_size", 34)
+	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(title)
+
+	var t := float(result.get("time", 0.0))
+	var sub := Label.new()
+	sub.text = "Battle length %d:%02d  -  %s" % [int(t) / 60, int(t) % 60, str(result.get("reason", ""))]
+	sub.add_theme_font_size_override("font_size", 16)
+	sub.add_theme_color_override("font_color", UiTheme.TEXT)
+	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(sub)
+	if joiner:
+		# The joiner's replica never steps, so it has no per-unit numbers.
+		var note := Label.new()
+		note.text = "Per-mech numbers stay with the host in a LAN game."
+		note.add_theme_font_size_override("font_size", 14)
+		note.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(note)
+
+
+func _build_sides(box: VBoxContainer) -> void:
+	if joiner:
+		# No stats to show: the header already says so.
+		return
+	var stats: Array = result.get("stats", [])
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	for side in [1, 2]:
+		_side_panel(row, side, stats)
+
+
+## One side's table: a heading over a six-column grid, one row per unit.
+func _side_panel(parent: Container, side: int, stats: Array) -> void:
+	var panel := PanelContainer.new()
+	panel.custom_minimum_size = Vector2(560, 0)
+	panel.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	box.add_theme_constant_override("margin_left", 16)
+	box.add_theme_constant_override("margin_right", 16)
+	box.add_theme_constant_override("margin_top", 10)
+	box.add_theme_constant_override("margin_bottom", 12)
+	panel.add_child(box)
+
+	var heading := Label.new()
+	heading.text = ResultPanel.side_name(side).to_upper()
+	heading.add_theme_font_size_override("font_size", 19)
+	heading.add_theme_color_override("font_color", MechDisplay.SIDE_COLOURS[side])
+	box.add_child(heading)
+
+	var grid := GridContainer.new()
+	grid.columns = 6
+	grid.add_theme_constant_override("h_separation", 14)
+	grid.add_theme_constant_override("v_separation", 6)
+	box.add_child(grid)
+
+	_header_cell(grid, "MECH", HORIZONTAL_ALIGNMENT_LEFT)
+	_header_cell(grid, "DEALT", HORIZONTAL_ALIGNMENT_RIGHT)
+	_header_cell(grid, "TAKEN", HORIZONTAL_ALIGNMENT_RIGHT)
+	_header_cell(grid, "LOST", HORIZONTAL_ALIGNMENT_RIGHT)
+	_header_cell(grid, "KILLS", HORIZONTAL_ALIGNMENT_RIGHT)
+	_header_cell(grid, "STATUS", HORIZONTAL_ALIGNMENT_RIGHT)
+
+	for s in stats:
+		if int(s.side) != side:
+			continue
+		_cell(grid, "%s (%s)" % [s.name, s["class"]], HORIZONTAL_ALIGNMENT_LEFT, Color(0.94, 0.96, 0.98))
+		_number_cell(grid, int(round(float(s.dealt))))
+		_number_cell(grid, int(round(float(s.taken))))
+		_number_cell(grid, int(s.lost))
+		_number_cell(grid, int(s.kills))
+		if s.survived:
+			_cell(grid, "survived", HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.GREEN)
+		else:
+			_cell(grid, "destroyed", HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.RED)
+
+
+func _header_cell(grid: GridContainer, text: String, align: int) -> void:
+	_cell(grid, text, align, UiTheme.TEXT_DIM, 12)
+
+
+func _number_cell(grid: GridContainer, n: int) -> void:
+	_cell(grid, str(n), HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.TEXT)
+
+
+func _cell(grid: GridContainer, text: String, align: int, colour: Color, size: int = 14) -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	l.add_theme_font_size_override("font_size", size)
+	l.add_theme_color_override("font_color", colour)
+	grid.add_child(l)
+
+
+func _build_footer(box: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	box.add_child(row)
+	if not joiner:
+		_add_button(row, "Play again", func() -> void: play_again.emit())
+		_add_button(row, "Same battle again", func() -> void: same_battle.emit())
+	_add_button(row, "Back to start", func() -> void: back_to_start.emit())
+	var hint := Label.new()
+	hint.text = "Tab: next button   Enter: choose   Esc: back to start"
+	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	box.add_child(hint)
+
+
+func _add_button(parent: Container, text: String, action: Callable) -> void:
+	var b := Button.new()
+	b.text = text
+	b.custom_minimum_size = Vector2(190, 44)
+	UiTheme.style_button(b)
+	b.pressed.connect(action)
+	parent.add_child(b)
+	_buttons.append(b)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo:
+		return
+	if k.keycode == KEY_ESCAPE:
+		back_to_start.emit()
+		get_viewport().set_input_as_handled()

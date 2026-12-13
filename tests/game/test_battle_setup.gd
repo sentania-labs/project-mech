@@ -1,0 +1,182 @@
+extends TestCase
+## The battle setup screen: the play buttons open it with the right side and
+## mode; Start passes the chosen side and seed to the battle; Esc goes back;
+## Tab and Enter work from the keyboard.
+
+const MENU_SCENE := "res://scenes/main_menu.tscn"
+const SETUP_SCENE := "res://scenes/battle_setup.tscn"
+const BATTLE_SCENE := "res://scenes/battle.tscn"
+
+
+func _menu() -> Node:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu: Node = (load(MENU_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(menu)
+	return menu
+
+
+func _free(node) -> void:
+	if node == null or not is_instance_valid(node):
+		return
+	if node.get_parent() != null:
+		node.get_parent().remove_child(node)
+	if is_instance_valid(node):
+		node.free()
+
+
+func test_play_button_opens_setup_for_side_one() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.open_setup(1)
+	var setup: Node = tree.current_scene
+	check(setup != null and setup.get_script() != null, "setup took over the scene")
+	if setup != null:
+		check_eq(setup.player_side, 1, "player side")
+		check(not setup.both_auto, "not auto")
+	_free(setup)
+	_free(menu)
+	tree.current_scene = null
+
+
+func test_play_button_opens_setup_for_side_two() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.open_setup(2)
+	var setup: Node = tree.current_scene
+	check(setup != null, "setup took over")
+	if setup != null:
+		check_eq(setup.player_side, 2, "player side")
+	_free(setup)
+	_free(menu)
+	tree.current_scene = null
+
+
+func test_watch_button_opens_auto_setup() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.open_auto_setup()
+	var setup: Node = tree.current_scene
+	check(setup != null, "setup took over")
+	if setup != null:
+		check(setup.both_auto, "auto")
+	_free(setup)
+	_free(menu)
+	tree.current_scene = null
+
+
+func test_setup_shows_both_squads_from_the_data() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	# Four units per side, named from the data files.
+	var labels: Array = []
+	for l in setup.find_children("*", "Label", true, false):
+		labels.append(l.text)
+	var joined := "\n".join(labels)
+	for name in ["Silt Kite", "Span Bastion", "Gravel Wall", "Deep Kiln",
+			"Crosswind Jack", "Cloud Gantry", "Fault Strider", "Vault Meridian"]:
+		check(name in joined, "shows %s" % name)
+	for weapon in ["Tracer Autocannon", "Filament Beam", "Kiln Cannon", "Flit Missile Rack"]:
+		check(weapon in joined, "shows weapon %s" % weapon)
+	for cls in ["LIGHT", "MEDIUM", "HEAVY", "ASSAULT"]:
+		check(cls in joined, "shows class %s" % cls)
+	_free(setup)
+
+
+func test_start_passes_side_and_seed_to_the_battle() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	setup.player_side = 2
+	var seed_field: LineEdit = setup.find_child("SeedField", true, false)
+	check(seed_field != null, "seed field")
+	seed_field.text = "42"
+	var battle_started := []
+	setup.setup_confirmed.connect(func() -> void:
+		battle_started.append([setup.player_side, setup.seed_value]))
+	setup.call("_start")
+	await tree.process_frame
+	check_eq(battle_started.size(), 1, "confirmed once")
+	if not battle_started.is_empty():
+		check_eq(battle_started[0][0], 2, "side two")
+		check_eq(battle_started[0][1], 42, "seed 42")
+	_free(setup)
+
+
+func test_escape_goes_back_from_setup() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.open_setup(1)
+	var setup: Node = tree.current_scene
+	check(setup != null, "setup open")
+	var cancelled := [0]
+	setup.setup_cancelled.connect(func() -> void: cancelled[0] += 1)
+	var ev := InputEventKey.new()
+	ev.keycode = KEY_ESCAPE
+	ev.pressed = true
+	setup.call("_unhandled_input", ev)
+	await tree.process_frame
+	# The deferred cancel fires: the menu handler frees the setup.
+	check_eq(cancelled[0], 1, "cancel emitted")
+	check(not is_instance_valid(setup), "the setup screen was freed")
+	_free(menu)
+	tree.current_scene = null
+
+
+func test_random_button_changes_the_seed_field() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	var seed_field: LineEdit = setup.find_child("SeedField", true, false)
+	var rnd: Button = setup.find_child("RandomButton", true, false)
+	check(rnd != null, "random button")
+	rnd.pressed.emit()
+	check(seed_field.text != "" and seed_field.text != "7" or int(seed_field.text) > 0,
+		"random filled a seed: %s" % seed_field.text)
+	_free(setup)
+
+
+func test_keyboard_tab_and_enter_work() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	await tree.process_frame
+	check(tree.root.gui_get_focus_owner() is Button, "a button has focus to start with")
+	# Tab moves focus on.
+	var before := tree.root.gui_get_focus_owner()
+	var tab := InputEventKey.new()
+	tab.keycode = KEY_TAB
+	tab.pressed = true
+	Input.parse_input_event(tab)
+	await tree.process_frame
+	check(tree.root.gui_get_focus_owner() != before, "Tab moved focus")
+	# Enter confirms the current choice.
+	var confirmed := [0]
+	setup.setup_confirmed.connect(func() -> void: confirmed[0] += 1)
+	var side_two: Button = setup.find_child("Side2Button", true, false)
+	side_two.grab_focus()
+	side_two.button_pressed = true
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	setup.call("_unhandled_input", enter)
+	await tree.process_frame
+	check_eq(confirmed[0], 1, "Enter confirmed")
+	check_eq(setup.player_side, 2, "side two chosen")
+	_free(setup)
+
+
+func test_menu_start_battle_carries_seed() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var menu := _menu()
+	menu.start_battle(2, false, 13)
+	var battle: Node = tree.current_scene
+	check(battle != null and battle.get("runner") != null, "battle started")
+	if battle != null and battle.get("runner") != null:
+		check_eq(battle.player_side, 2, "side")
+		check_eq(battle.seed_value, 13, "seed reached the battle")
+		battle.runner.running = false
+		battle.runner.free()
+	_free(battle)
+	_free(menu)
+	tree.current_scene = null

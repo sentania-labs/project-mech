@@ -1,0 +1,337 @@
+class_name BattleSetup
+extends Control
+## scenes/battle_setup.tscn: the battle setup screen, reached from the start
+## screen's play buttons. Choose the side you command, see both squads (read
+## from the data files) and a seed, then start the battle. Keyboard: Tab
+## moves, Enter chooses, Esc goes back.
+
+const CLASSES: Array[String] = ["light", "medium", "heavy", "assault"]
+const DataLoader = preload("res://data/loader.gd")
+
+## What the Start button passes to the battle.
+var player_side := 1
+var seed_value := 7
+var both_auto := false
+
+var _side_buttons: Array[Button] = []
+var _seed_field: LineEdit
+var _start_button: Button
+var _squad_titles: Dictionary = {}  # side -> Label
+## The loader result for this screen, shared by the squad panels.
+var _data: Dictionary = {}
+
+signal setup_confirmed()
+signal setup_cancelled()
+
+
+func _ready() -> void:
+	set_anchors_preset(Control.PRESET_FULL_RECT)
+	var bg := ColorRect.new()
+	bg.color = UiTheme.BG
+	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
+	add_child(bg)
+
+	var margin := MarginContainer.new()
+	margin.set_anchors_preset(Control.PRESET_FULL_RECT)
+	margin.add_theme_constant_override("margin_left", 28)
+	margin.add_theme_constant_override("margin_right", 28)
+	margin.add_theme_constant_override("margin_top", 22)
+	margin.add_theme_constant_override("margin_bottom", 22)
+	add_child(margin)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 14)
+	margin.add_child(box)
+
+	_build_header(box)
+	_build_options(box)
+	_build_squads(box)
+	_build_footer(box)
+	if not _side_buttons.is_empty():
+		_side_buttons[0].grab_focus()
+
+
+func _build_header(box: VBoxContainer) -> void:
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var title := Label.new()
+	title.text = "BATTLE SETUP"
+	title.add_theme_font_size_override("font_size", 30)
+	title.add_theme_color_override("font_color", Color(0.92, 0.94, 0.96))
+	head.add_child(title)
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(spacer)
+	var hint := Label.new()
+	hint.text = "Tab: next   Enter: choose   Esc: back"
+	hint.add_theme_font_size_override("font_size", 13)
+	hint.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	hint.size_flags_vertical = Control.SIZE_SHRINK_END
+	head.add_child(hint)
+	var sub := Label.new()
+	sub.text = "Choose the side you command and a battle seed."
+	sub.add_theme_font_size_override("font_size", 15)
+	sub.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	box.add_child(sub)
+
+
+func _build_options(box: VBoxContainer) -> void:
+	var panel := PanelContainer.new()
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	box.add_child(panel)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 28)
+	panel.add_child(row)
+
+	var side_box := VBoxContainer.new()
+	row.add_child(side_box)
+	side_box.add_child(_field_label("SIDE"))
+	var side_row := HBoxContainer.new()
+	side_row.add_theme_constant_override("separation", 8)
+	side_box.add_child(side_row)
+	_add_toggle(side_row, "Side one", 1)
+	_add_toggle(side_row, "Side two", 2)
+
+	var foe_box := VBoxContainer.new()
+	row.add_child(foe_box)
+	foe_box.add_child(_field_label("OPPONENT"))
+	var foe_row := HBoxContainer.new()
+	foe_row.add_theme_constant_override("separation", 8)
+	foe_box.add_child(foe_row)
+	var auto_badge := Label.new()
+	auto_badge.text = "AUTOMATIC"
+	auto_badge.add_theme_font_size_override("font_size", 14)
+	auto_badge.add_theme_color_override("font_color", UiTheme.GOLD)
+	auto_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	foe_row.add_child(auto_badge)
+	var foe_text := Label.new()
+	foe_text.text = "computer orders the other side"
+	foe_text.add_theme_font_size_override("font_size", 14)
+	foe_text.add_theme_color_override("font_color", UiTheme.TEXT)
+	foe_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	foe_row.add_child(foe_text)
+
+	var spacer := Control.new()
+	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(spacer)
+
+	var seed_box := VBoxContainer.new()
+	row.add_child(seed_box)
+	seed_box.add_child(_field_label("SEED"))
+	var seed_row := HBoxContainer.new()
+	seed_row.add_theme_constant_override("separation", 8)
+	seed_box.add_child(seed_row)
+	_seed_field = LineEdit.new()
+	_seed_field.name = "SeedField"
+	_seed_field.text = str(seed_value)
+	_seed_field.custom_minimum_size = Vector2(110, 0)
+	_seed_field.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_seed_field.max_length = 10
+	_seed_field.add_theme_font_size_override("font_size", 16)
+	seed_row.add_child(_seed_field)
+	var rnd := Button.new()
+	rnd.name = "RandomButton"
+	rnd.text = "Random"
+	UiTheme.style_button(rnd)
+	rnd.pressed.connect(_roll_seed)
+	seed_row.add_child(rnd)
+
+
+func _build_squads(box: VBoxContainer) -> void:
+	_data = DataLoader.load_all()
+	for e in _data.errors:
+		push_error(e)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 16)
+	row.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	box.add_child(row)
+	_squad_panel(row, 1)
+	_squad_panel(row, 2)
+
+
+func _build_footer(box: VBoxContainer) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+	row.alignment = BoxContainer.ALIGNMENT_END
+	box.add_child(row)
+	var back := Button.new()
+	back.name = "BackButton"
+	back.text = "Back"
+	back.custom_minimum_size = Vector2(140, 42)
+	UiTheme.style_button(back)
+	back.pressed.connect(_go_back)
+	row.add_child(back)
+	_start_button = Button.new()
+	_start_button.name = "StartButton"
+	_start_button.text = "Start"
+	_start_button.custom_minimum_size = Vector2(140, 42)
+	UiTheme.style_button(_start_button, true)
+	_start_button.pressed.connect(_start)
+	row.add_child(_start_button)
+
+
+func _field_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	return l
+
+
+func _add_toggle(parent: Container, text: String, side: int) -> void:
+	var b := Button.new()
+	b.name = "Side%dButton" % side
+	b.text = text
+	b.toggle_mode = true
+	b.button_group = ButtonGroup.new()
+	b.custom_minimum_size = Vector2(110, 36)
+	UiTheme.style_button(b)
+	b.button_pressed = side == player_side
+	b.toggled.connect(func(on: bool) -> void:
+		if on:
+			player_side = side
+			_refresh_squad_titles())
+	parent.add_child(b)
+	_side_buttons.append(b)
+
+
+## One side's squad list: a panel with the four units' name, class, tonnage,
+## top speed and weapons.
+func _squad_panel(parent: Container, side: int) -> void:
+	var units: Dictionary = _data.get("units", {})
+	var panel := PanelContainer.new()
+	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
+	parent.add_child(panel)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	box.add_theme_constant_override("margin_left", 12)
+	box.add_theme_constant_override("margin_right", 12)
+	box.add_theme_constant_override("margin_top", 8)
+	box.add_theme_constant_override("margin_bottom", 8)
+	panel.add_child(box)
+
+	var title := Label.new()
+	title.name = "SquadTitle"
+	title.add_theme_font_size_override("font_size", 19)
+	title.add_theme_color_override("font_color", MechDisplay.SIDE_COLOURS[side])
+	box.add_child(title)
+	_squad_titles[side] = title
+	_refresh_squad_titles()
+
+	for cls in CLASSES:
+		var def: Dictionary = units.get("%s_0%d" % [cls, side], {})
+		if def.is_empty():
+			continue
+		var line := _unit_line(def)
+		box.add_child(line)
+		box.add_child(HSeparator.new())
+
+
+func _unit_line(def: Dictionary) -> Control:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 10)
+
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.add_theme_constant_override("separation", 0)
+	row.add_child(left)
+	var name_lbl := Label.new()
+	name_lbl.text = String(def.get("display_name", "?"))
+	name_lbl.add_theme_font_size_override("font_size", 16)
+	name_lbl.add_theme_color_override("font_color", Color(0.94, 0.96, 0.98))
+	left.add_child(name_lbl)
+	var weapons := _weapon_list(def)
+	var w_lbl := Label.new()
+	w_lbl.text = "no weapons" if weapons.is_empty() else ", ".join(weapons)
+	w_lbl.add_theme_font_size_override("font_size", 12)
+	w_lbl.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	left.add_child(w_lbl)
+
+	var cls := Label.new()
+	cls.text = String(def.get("class", "?")).to_upper()
+	cls.add_theme_font_size_override("font_size", 12)
+	cls.add_theme_color_override("font_color", UiTheme.GOLD)
+	cls.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	row.add_child(cls)
+
+	var ton := _stat_label("%s t" % str(def.get("mass", "?")))
+	row.add_child(ton)
+	var spd := _stat_label("%s m/s" % str(def.get("top_speed", "?")))
+	row.add_child(spd)
+	return row
+
+
+static func _stat_label(text: String) -> Label:
+	var l := Label.new()
+	l.text = text
+	l.custom_minimum_size = Vector2(70, 0)
+	l.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	l.add_theme_font_size_override("font_size", 14)
+	l.add_theme_color_override("font_color", UiTheme.TEXT)
+	l.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+	return l
+
+
+## Display names of the unit's weapons, repeats kept with an " xN" count.
+func _weapon_list(def: Dictionary) -> Array[String]:
+	var weapons: Dictionary = _data.get("weapons", {})
+	var names: Array[String] = []
+	var counts: Dictionary = {}
+	var order: Array[String] = []
+	for mount in def.get("weapon_mounts", []):
+		var wid := String(mount.get("weapon_id", ""))
+		var w: Dictionary = weapons.get(wid, {})
+		var display := String(w.get("display_name", wid))
+		if counts.has(display):
+			counts[display] = int(counts[display]) + 1
+		else:
+			counts[display] = 1
+			order.append(display)
+	for display in order:
+		var n := int(counts[display])
+		names.append(display if n == 1 else "%s x%d" % [display, n])
+	return names
+
+
+func _refresh_squad_titles() -> void:
+	for side in _squad_titles:
+		var title: Label = _squad_titles[side]
+		title.text = ResultPanel.side_name(side).to_upper() + ("  (you command)" if side == player_side else "")
+
+
+func _roll_seed() -> void:
+	_seed_field.text = str(randi() % 1000000)
+
+
+## The chosen seed, clamped to a positive int; falls back to 7 when the field
+## does not hold one.
+static func parse_seed(text: String) -> int:
+	var t := text.strip_edges()
+	if t.is_valid_int() and int(t) > 0:
+		return int(t)
+	return 7
+
+
+func _start() -> void:
+	seed_value = parse_seed(_seed_field.text)
+	setup_confirmed.emit.call_deferred()
+
+
+func _go_back() -> void:
+	setup_cancelled.emit.call_deferred()
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	var k := event as InputEventKey
+	if k == null or not k.pressed or k.echo:
+		return
+	if k.keycode == KEY_ESCAPE:
+		setup_cancelled.emit.call_deferred()
+		if is_inside_tree():
+			get_viewport().set_input_as_handled()
+	elif k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
+		# Enter confirms from the buttons; from the seed field it confirms
+		# too, falling back to a valid seed when the text is not one.
+		_start()
+		get_viewport().set_input_as_handled()

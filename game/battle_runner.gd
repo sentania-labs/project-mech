@@ -3,8 +3,10 @@ extends Node
 ## Owns the Battle and steps it at Battle.STEPS_PER_SECOND from frame time.
 ## Keeps each unit's pose from before the last step so display code can
 ## smooth between steps (display_xz, display_heading). Sides listed in
-## `auto_sides` are driven by RoleOrders (through SideOrders) once a second.
-## Emits every step's events and, once, the result.
+## Sides listed in `auto_sides` are driven by RoleOrders (through SideOrders)
+## once a second. Emits every step's events and, once, the result. The result
+## carries `stats`: a per-unit record (per_unit_stats) the after-battle
+## summary shows.
 
 signal stepped(events: Array[Dictionary])
 signal finished(result: Dictionary)
@@ -40,6 +42,8 @@ var speed_scale := 1.0
 var _accum := 0.0
 var _prev_xz: Dictionary = {}       # unit id -> Vector2
 var _prev_heading: Dictionary = {}  # unit id -> float
+var _dealt: Dictionary = {}         # unit id -> damage it has landed
+var _taken: Dictionary = {}         # unit id -> damage it has absorbed
 
 
 ## Build the battle on `ground_provider` (TerrainGround if null) with the
@@ -53,6 +57,9 @@ func setup(seed_value: int, sides_on_auto: Array[int], ground_provider: Object =
 	ground = ground_provider if ground_provider != null else TerrainGround.new()
 	weapons = data.weapons
 	battle = Battle.new(seed_value, data.weapons, ground)
+	_dealt.clear()
+	_taken.clear()
+	_hits.clear()
 	Deployment.deploy(battle, data.units)
 	auto_sides = sides_on_auto
 	_snapshot()
@@ -94,6 +101,7 @@ func step_once() -> void:
 	if battle.step_count % Battle.STEPS_PER_SECOND == 0:
 		_apply_auto_orders()
 	var events := battle.take_events()
+	_record_events(events)
 	stepped.emit(events)
 	_check_result()
 
@@ -156,6 +164,7 @@ func _check_result() -> void:
 		return
 	r["time"] = battle.time()
 	r["survivors"] = survivors()
+	r["stats"] = per_unit_stats()
 	result = r
 	finished.emit(result)
 
@@ -177,3 +186,47 @@ func survivors() -> Array[Dictionary]:
 			out.append({"id": u.id, "side": u.side, "name": String(u.definition.display_name),
 				"class": String(u.definition["class"])})
 	return out
+
+
+## Per-unit end-of-battle record for every unit, from the battle's own state
+## and the damage events accumulated while stepping: {id, side, name, class,
+## dealt, taken, lost, kills, survived}. `dealt`/`taken` sum the landed shot
+## damage per unit; `lost` counts destroyed locations; `kills` counts enemy
+## units this unit's landed shots destroyed (its last hit on a unit that was
+## alive before the hit gets the kill).
+## Order: side one's units, then side two's, as deployed.
+func per_unit_stats() -> Array[Dictionary]:
+	var out: Array[Dictionary] = []
+	for u in battle.units:
+		out.append({"id": u.id, "side": u.side, "name": String(u.definition.display_name),
+			"class": String(u.definition["class"]), "dealt": float(_dealt.get(u.id, 0.0)),
+			"taken": float(_taken.get(u.id, 0.0)),
+			"lost": u.destroyed_parts.size(), "kills": 0, "survived": not u.destroyed})
+	for e in _hits:
+		var src := int(e.source)
+		var tgt := int(e.unit)
+		if src < 0 or tgt < 0 or src >= out.size() or tgt >= out.size():
+			continue
+		if out[tgt].survived or not e.get("destroyed", false):
+			continue
+		out[src].kills += 1
+	return out
+
+
+## The landed damage events so far, oldest first: the runner keeps the numbers
+## as they land because Battle takes its events each step.
+var _hits: Array[Dictionary] = []
+
+
+func _record_events(events: Array[Dictionary]) -> void:
+	for e in events:
+		if e.type != "hit":
+			continue
+		var src := int(e.source)
+		var tgt := int(e.unit)
+		if src >= 0:
+			_dealt[src] = float(_dealt.get(src, 0.0)) + float(e.damage)
+		_taken[tgt] = float(_taken.get(tgt, 0.0)) + float(e.damage)
+		var u := battle.get_unit(tgt)
+		e["destroyed"] = u != null and u.destroyed
+		_hits.append(e)

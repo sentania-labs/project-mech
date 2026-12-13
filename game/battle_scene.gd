@@ -29,9 +29,18 @@ const PLAYER_MIN_ZOOM := 30.0
 ## Battle speeds for Shift+1/2/3 (plain 1-4 select squad slots).
 const SPEED_STEPS: Array[float] = [0.5, 1.0, 2.0]
 
+const MAIN_MENU_SCENE := "res://scenes/main_menu.tscn"
+const SUMMARY_SCENE := "res://scenes/battle_summary.tscn"
+
 @export var player_side := 1
 @export var both_auto := false
 @export var seed_value := 7
+## The setup this battle was started with (player side and mode), handed to
+## the after-battle summary so "play again" keeps the same setup.
+var battle_setup: BattleSetup
+## Replace the battle scene with the full summary when it ends. Set by the
+## scene that started the battle (tests leave it false and read the result).
+@export var use_summary := true
 ## Build and run on _ready. Tests turn this off and call start() themselves.
 @export var autostart := true
 ## LAN game: the LanHost or LanClient (net/) that owns the connection. Set
@@ -440,7 +449,34 @@ static func follow_aim(a: Vector2, b: Vector2, current_yaw: float) -> Dictionary
 
 
 func _on_finished(result: Dictionary) -> void:
-	result_panel.show_result(result, player_side, both_auto)
+	if use_summary:
+		# The full summary scene takes over; the small panel never shows.
+		_show_summary.call_deferred(result)
+	else:
+		result_panel.show_result(result, player_side, both_auto)
+
+
+## The after-battle summary: its own scene, over this one, carrying the
+## result and the setup. This scene frees itself when the summary takes over.
+func _show_summary(result: Dictionary) -> void:
+	var summary: Control = (load(SUMMARY_SCENE) as PackedScene).instantiate()
+	summary.result = result
+	summary.setup = battle_setup
+	if summary.setup == null:
+		summary.setup = BattleSetup.new()
+		summary.setup.player_side = player_side
+		summary.setup.both_auto = both_auto
+		summary.setup.seed_value = seed_value
+	summary.battle_scene = scene_file_path
+	summary.lan = lan
+	# The joiner's replica never steps, so it has no per-unit numbers: the
+	# summary shows the winner and battle length only, with one button.
+	summary.joiner = lan != null and runner is ReplicaRunner
+	var tree := get_tree()
+	tree.current_scene = null
+	tree.root.add_child(summary)
+	tree.current_scene = summary
+	queue_free()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -448,13 +484,21 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo:
 		return
 	if k.keycode == KEY_ESCAPE:
+		if use_summary:
+			# The summary scene takes over on the next frame; its own
+			# keys handle the finished battle from there (and leave the
+			# LAN game before going back).
+			return
 		if lan != null:
 			lan.leave()
 		get_tree().quit()
 	elif k.keycode == KEY_ENTER and runner != null and runner.is_finished():
+		if use_summary:
+			# The summary scene's buttons take over from here.
+			return
 		if lan != null:
 			lan.leave()
-			get_tree().change_scene_to_file("res://scenes/main_menu.tscn")
+			get_tree().change_scene_to_file(MAIN_MENU_SCENE)
 		else:
 			get_tree().reload_current_scene()
 		return
