@@ -1,0 +1,93 @@
+extends RefCounted
+## The eight real units, side one (the _01 mechs) against side two (the _02
+## mechs), 600 m apart on flat ground, fought to a result with AutoOrders.
+## Used by tools/fight.sh and tests/battle/.
+
+const DataLoader = preload("res://data/loader.gd")
+
+const CLASSES: Array[String] = ["light", "medium", "heavy", "assault"]
+## Each side's line, metres from the centre along z.
+const HALF_GAP := 300.0
+## Spacing of the units along each line, metres along x.
+const SPACING := 40.0
+## A fight still going after this long is a draw.
+const MAX_SECONDS := 600.0
+
+
+## A battle with the eight units placed and no orders yet, or null if the data
+## does not load (errors pushed).
+static func make(seed_value: int) -> Battle:
+	var data := DataLoader.load_all()
+	if not data.errors.is_empty():
+		for e in data.errors:
+			push_error(e)
+		return null
+	var b := Battle.new(seed_value, data.weapons)
+	for i in CLASSES.size():
+		var x := (i - (CLASSES.size() - 1) / 2.0) * SPACING
+		b.add_unit(data.units[CLASSES[i] + "_01"], 1, Vector2(x, HALF_GAP), 0.0)  # faces -Z
+		b.add_unit(data.units[CLASSES[i] + "_02"], 2, Vector2(x, -HALF_GAP), PI)  # faces +Z
+	return b
+
+
+## Run `b` to a result. `on_events` (optional) gets each step's events.
+## Returns {winner: 1, 2 or 0 for a draw, time, reason, steps}.
+static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: float = MAX_SECONDS) -> Dictionary:
+	var limit := int(max_seconds * Battle.STEPS_PER_SECOND)
+	AutoOrders.apply(b)
+	while true:
+		b.step()
+		if b.step_count % Battle.STEPS_PER_SECOND == 0:
+			AutoOrders.apply(b)
+		var events := b.take_events()
+		if on_events.is_valid():
+			on_events.call(events)
+		var one := alive(b, 1)
+		var two := alive(b, 2)
+		if one == 0 or two == 0:
+			return {"winner": 0 if one == two else (1 if two == 0 else 2), "time": b.time(),
+				"reason": "side destroyed", "steps": b.step_count}
+		if not armed(b, 1) and not armed(b, 2):
+			return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
+		if b.step_count >= limit:
+			return {"winner": 0, "time": b.time(), "reason": "time limit", "steps": b.step_count}
+	return {}
+
+
+static func alive(b: Battle, side: int) -> int:
+	var n := 0
+	for u in b.units:
+		if u.side == side and not u.destroyed:
+			n += 1
+	return n
+
+
+static func armed(b: Battle, side: int) -> bool:
+	for u in b.units:
+		if u.side == side and not u.destroyed and not u.active_weapons().is_empty():
+			return true
+	return b.shots.any(func(s): return b.get_unit(s.unit).side == side)
+
+
+## "light_01" style name for a unit.
+static func name_of(b: Battle, unit_id: int) -> String:
+	return String(b.get_unit(unit_id).definition.id)
+
+
+## One line per surviving unit: name, and each damaged location as
+## location armour/max structure/max, destroyed parts marked.
+static func survivors(b: Battle) -> Array[String]:
+	var out: Array[String] = []
+	for u in b.units:
+		if u.destroyed:
+			continue
+		var parts: Array[String] = []
+		for loc in SimUnit.LOCATIONS:
+			if u.is_part_destroyed(loc):
+				parts.append("%s DESTROYED" % loc)
+			elif u.armour[loc] < u.max_armour[loc] or u.structure[loc] < u.max_structure[loc]:
+				parts.append("%s %.0f/%.0f armour %.0f/%.0f structure" % [loc, u.armour[loc],
+					u.max_armour[loc], u.structure[loc], u.max_structure[loc]])
+		out.append("side %d %-10s %s" % [u.side, u.definition.id,
+			"undamaged" if parts.is_empty() else ", ".join(parts)])
+	return out

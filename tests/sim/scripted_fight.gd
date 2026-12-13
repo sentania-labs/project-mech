@@ -1,16 +1,19 @@
 extends RefCounted
-## A scripted 2 v 2 fight for the determinism test and for reading the event
-## log. Weapons are faked here (fixed damage, 1 shot per weapon per second,
-## hit chance from the battle's generator); real firing belongs to another task.
+## A scripted 2 v 2 fight with the fixture mechs, for the determinism test and
+## for reading the event log. The battle fires the weapons itself; this script
+## only gives the orders (one of them late).
 
 const F = preload("res://tests/sim/sim_fixtures.gd")
 
 static func setup(seed_value: int) -> Battle:
-	var b := Battle.new(seed_value)
+	var b := F.battle(seed_value)
 	var fast := F.mech_def()
 	fast["id"] = "scout"
-	fast["max_speed"] = 14.0
-	fast["engage_range"] = 90.0
+	fast["top_speed"] = 14.0
+	fast["weapon_mounts"] = [  # engage range 90 m
+		{"weapon_id": "scout_gun", "location": "arm_left"},
+		{"weapon_id": "scout_gun", "location": "arm_right"},
+	]
 	var b1 := b.add_unit(F.mech_def(), 1, Vector2(-20, 200), 0.0)       # faces -Z
 	var b2 := b.add_unit(fast, 1, Vector2(20, 200), 0.0)
 	var r1 := b.add_unit(F.mech_def(), 2, Vector2(-20, -200), PI)       # faces +Z
@@ -31,8 +34,12 @@ static func run(seed_value: int, max_seconds: float = 120.0) -> Array:
 		b.step()
 		if b.step_count == 20 * Battle.STEPS_PER_SECOND:
 			b.order_attack(b.units[3], b.units[0])
-		if b.step_count % Battle.STEPS_PER_SECOND == 0:
-			fire_all(b)
+		# Anyone left idle by a kill takes the nearest enemy.
+		for u in b.units:
+			if not u.destroyed and u.order == SimUnit.Order.STOP:
+				var e := AutoOrders.nearest_enemy(b, u)
+				if e != null:
+					b.order_attack(u, e)
 		all.append_array(b.take_events())
 		if side_alive(b, 1) == 0 or side_alive(b, 2) == 0:
 			break
@@ -44,20 +51,3 @@ static func side_alive(b: Battle, side: int) -> int:
 		if u.side == side and not u.destroyed:
 			n += 1
 	return n
-
-## Each attacker in range and facing its target fires every working weapon.
-static func fire_all(b: Battle) -> void:
-	for u in b.units:
-		if u.destroyed or u.order != SimUnit.Order.ATTACK:
-			continue
-		var t := b.get_unit(u.order_target)
-		if t == null or t.destroyed:
-			continue
-		var to_t := t.position - u.position
-		if to_t.length() > u.engage_range + 5.0 or u.forward().dot(to_t.normalized()) < 0.9:
-			continue
-		for w in u.active_weapons():
-			if t.destroyed:
-				break
-			if b.rng.randf() < 0.6:
-				b.apply_hit(t, 5.0, u.position, u.id)

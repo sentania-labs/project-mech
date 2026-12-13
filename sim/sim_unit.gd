@@ -1,19 +1,25 @@
 class_name SimUnit
 extends RefCounted
-## One mech in the battle. Plain state; the Battle moves it and applies damage.
-## Display code reads these fields and never writes them.
+## One mech in the battle. Plain state; the Battle moves it, fires its weapons
+## and applies damage. Display code reads these fields and never writes them.
+## Built from a unit definition exactly as data/loader.gd returns it (see
+## data/README.md); `definition_errors` says what is missing or wrong.
+
+const WeaponState = preload("res://sim/weapons/weapon_state.gd")
 
 const LOCATIONS: Array[String] = ["head", "torso", "arm_left", "arm_right", "leg_left", "leg_right"]
 const ARMS: Array[String] = ["arm_left", "arm_right"]
 const LEGS: Array[String] = ["leg_left", "leg_right"]
 
-const DEFAULT_MAX_SPEED := 10.0     # m/s
-const DEFAULT_TURN_RATE := 90.0     # degrees/s
-const DEFAULT_ACCELERATION := 4.0   # m/s^2
-const DEFAULT_ENGAGE_RANGE := 150.0 # m
-const DEFAULT_ARMOUR := 10.0
-const DEFAULT_STRUCTURE := 5.0
+## Unit fields the simulation reads. All must be finite positive numbers.
+const REQUIRED_NUMBERS: Array[String] = ["top_speed", "turn_rate", "heat_capacity", "cooling_per_second"]
+## Weapon fields the simulation reads. All must be finite numbers >= 0.
+const WEAPON_NUMBERS: Array[String] = ["damage", "heat_per_shot", "reload_time", "min_range",
+	"optimal_range", "max_range", "projectile_speed", "shots_per_salvo"]
 
+## Seconds from standing to top speed on flat ground. The data has no
+## acceleration field, so acceleration = top_speed / TIME_TO_TOP_SPEED.
+const TIME_TO_TOP_SPEED := 2.0
 ## Fraction of top speed with one leg gone.
 const CRAWL_FACTOR := 0.2
 ## Fraction of turn rate with one leg gone.
@@ -34,10 +40,9 @@ var heading := 0.0
 ## Current forward speed in m/s (never negative; mechs do not back up).
 var speed := 0.0
 
-var max_speed := DEFAULT_MAX_SPEED
-var turn_rate := deg_to_rad(DEFAULT_TURN_RATE)  # radians/s
-var acceleration := DEFAULT_ACCELERATION
-var engage_range := DEFAULT_ENGAGE_RANGE
+var max_speed := 0.0     # m/s, the definition's top_speed
+var turn_rate := 0.0     # radians/s
+var acceleration := 0.0  # m/s^2
 
 var armour: Dictionary = {}     # location -> float
 var structure: Dictionary = {}  # location -> float
@@ -46,48 +51,95 @@ var max_structure: Dictionary = {}
 var destroyed_parts: Dictionary = {}  # location -> true
 var destroyed := false
 
-## Copy of the definition's weapon list. Index is the weapon's id within the unit.
+## The definition's weapon_mounts, in order. Index is the mount index, the same
+## index the weapon state uses. Each is {weapon_id, location}.
 var weapons: Array = []
-## location -> Array of weapon indices mounted there.
+## Weapon definition for each mount, same index as `weapons`.
+var weapon_defs: Array = []
+## location -> Array of mount indices mounted there.
 var weapons_at: Dictionary = {}
+## Reload timers and heat (sim/weapons/weapon_state.gd).
+var weapon_state: RefCounted
+## How many of Battle.HEAT_THRESHOLDS heat is above, and the overheat flag,
+## as last reported in events.
+var heat_level := 0
+var was_overheated := false
 
 var order: int = Order.STOP
 var order_point := Vector2.ZERO
 var order_target: int = -1
 
 
-func _init(def: Dictionary, unit_side: int, pos: Vector2, facing: float) -> void:
+## `def` must pass definition_errors(def, weapon_catalog); Battle.add_unit checks.
+func _init(def: Dictionary, weapon_catalog: Dictionary, unit_side: int, pos: Vector2, facing: float) -> void:
 	definition = def
 	side = unit_side
 	position = pos
 	heading = wrapf(facing, -PI, PI)
-	max_speed = float(def.get("max_speed", DEFAULT_MAX_SPEED))
-	turn_rate = deg_to_rad(float(def.get("turn_rate", DEFAULT_TURN_RATE)))
-	acceleration = float(def.get("acceleration", DEFAULT_ACCELERATION))
-	engage_range = float(def.get("engage_range", DEFAULT_ENGAGE_RANGE))
-	var a: Dictionary = def.get("armour", {})
-	var s: Dictionary = def.get("structure", {})
+	max_speed = float(def.top_speed)
+	turn_rate = float(def.turn_rate)
+	acceleration = max_speed / TIME_TO_TOP_SPEED
 	for loc in LOCATIONS:
-		armour[loc] = float(a.get(loc, DEFAULT_ARMOUR))
-		structure[loc] = float(s.get(loc, DEFAULT_STRUCTURE))
+		var part: Dictionary = def.locations[loc]
+		armour[loc] = float(part.armour)
+		structure[loc] = float(part.structure)
 		max_armour[loc] = armour[loc]
 		max_structure[loc] = structure[loc]
 		weapons_at[loc] = []
 		# A location defined with no structure starts destroyed.
 		if structure[loc] <= 0.0:
-			structure[loc] = 0.0
 			destroyed_parts[loc] = true
 			if loc == "head" or loc == "torso":
 				destroyed = true
-	for w in def.get("weapons", []):
-		var wd: Dictionary = (w as Dictionary).duplicate(true)
-		var loc := String(wd.get("location", "torso"))
-		if loc not in LOCATIONS:
-			push_error("weapon %s has unknown location %s" % [str(wd), loc])
-			loc = "torso"
-			wd["location"] = loc
-		weapons_at[loc].append(weapons.size())
-		weapons.append(wd)
+	for mount in def.weapon_mounts:
+		weapons_at[String(mount.location)].append(weapons.size())
+		weapons.append((mount as Dictionary).duplicate())
+		weapon_defs.append(weapon_catalog[mount.weapon_id])
+	weapon_state = WeaponState.new(def, weapon_catalog)
+
+
+## Everything wrong with `def` as a unit the simulation can run, given the
+## weapon definitions keyed by id. Empty means it is usable. Structure may be
+## zero here (the part starts destroyed), which the data files never use.
+static func definition_errors(def: Dictionary, weapon_catalog: Dictionary) -> Array[String]:
+	var errors: Array[String] = []
+	for key in REQUIRED_NUMBERS:
+		if not _is_number(def.get(key)) or float(def.get(key)) <= 0.0:
+			errors.append("%s: expected a finite positive number" % key)
+	var locs: Variant = def.get("locations")
+	if not locs is Dictionary:
+		errors.append("locations: missing")
+	else:
+		for loc in LOCATIONS:
+			var part: Variant = locs.get(loc)
+			if not part is Dictionary:
+				errors.append("locations.%s: missing" % loc)
+				continue
+			for key in ["armour", "structure"]:
+				if not _is_number(part.get(key)) or float(part.get(key)) < 0.0:
+					errors.append("locations.%s.%s: expected a finite number >= 0" % [loc, key])
+	var mounts: Variant = def.get("weapon_mounts")
+	if not mounts is Array:
+		errors.append("weapon_mounts: missing")
+		return errors
+	for i in mounts.size():
+		var m: Variant = mounts[i]
+		if not m is Dictionary:
+			errors.append("weapon_mounts[%d]: expected an object" % i)
+			continue
+		if m.get("location") not in LOCATIONS:
+			errors.append("weapon_mounts[%d].location: expected one of the six locations" % i)
+		var w: Variant = weapon_catalog.get(m.get("weapon_id"))
+		if not w is Dictionary:
+			errors.append("weapon_mounts[%d].weapon_id: unknown weapon %s" % [i, str(m.get("weapon_id"))])
+			continue
+		for key in WEAPON_NUMBERS:
+			if not _is_number(w.get(key)) or float(w.get(key)) < 0.0:
+				errors.append("weapon %s.%s: expected a finite number >= 0" % [m.weapon_id, key])
+	return errors
+
+static func _is_number(v: Variant) -> bool:
+	return (v is float or v is int) and is_finite(float(v))
 
 
 static func forward_for(h: float) -> Vector2:
@@ -135,12 +187,41 @@ func mobility_turn_rate() -> float:
 func is_weapon_disabled(index: int) -> bool:
 	if destroyed:
 		return true
-	return destroyed_parts.has(String(weapons[index].get("location", "torso")))
+	return destroyed_parts.has(String(weapons[index].location))
 
-## Indices of weapons that still work.
+## Mount indices of weapons that still work.
 func active_weapons() -> Array[int]:
 	var out: Array[int] = []
 	for i in weapons.size():
 		if not is_weapon_disabled(i):
 			out.append(i)
 	return out
+
+func heat() -> float:
+	return weapon_state.get_heat()
+
+func is_overheated() -> bool:
+	return weapon_state.is_overheated()
+
+func heat_capacity() -> float:
+	return float(definition.heat_capacity)
+
+## Distance an attack order closes to, in metres: the distance from which the
+## working weapons deal the most expected damage per second against a still
+## target (Accuracy.expected_dps), the farther one on a tie. Only distances
+## where a weapon starts or stops being at its best are candidates (each
+## working weapon's min_range and optimal_range), since in between the total
+## only falls. With every weapon gone it is 0: the unit walks up to the target.
+func engage_range() -> float:
+	var best := 0.0
+	var best_dps := -1.0
+	for i in active_weapons():
+		var w: Dictionary = weapon_defs[i]
+		for d in [float(w.min_range), float(w.optimal_range)]:
+			var dps := 0.0
+			for j in active_weapons():
+				dps += Accuracy.expected_dps(weapon_defs[j], d)
+			if dps > best_dps + 1e-9 or (absf(dps - best_dps) <= 1e-9 and d > best):
+				best = d
+				best_dps = dps
+	return best
