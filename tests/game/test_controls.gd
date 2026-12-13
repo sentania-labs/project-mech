@@ -605,6 +605,39 @@ func test_lan_minimap_order_refused_while_paused() -> void:
 	_free(scene)
 
 
+## The F1 help rows match the mode: single-player lists Shift+1/2/3 for
+## speed; only a LAN game says speed is fixed there.
+func test_help_rows_match_the_mode() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var solo: Node = (load(BATTLE_SCENE) as PackedScene).instantiate()
+	solo.autostart = false
+	tree.root.add_child(solo)
+	solo.start()
+	var solo_text := _help_speed_text(solo)
+	check(solo_text.contains("Shift+1"), "single-player help lists the speed keys (%s)" % solo_text)
+	check(not solo_text.contains("LAN"), "single-player help says nothing about LAN (%s)" % solo_text)
+	_free(solo)
+
+	var host := LanHost.new()
+	host.seed_value = 7
+	host.send_hook = func(_m: Dictionary, _peer: int, _unreliable: bool) -> void:
+		pass
+	var lan_scene := _battle_with_lan(host)
+	var lan_text := _help_speed_text(lan_scene)
+	check(lan_text.contains("fixed"), "LAN help says speed is fixed (%s)" % lan_text)
+	check(not lan_text.contains("Shift+1"), "LAN help drops the speed keys (%s)" % lan_text)
+	_free(lan_scene)
+
+
+## The help panel's text for the SPEED row.
+func _help_speed_text(scene: Node) -> String:
+	var panel: HelpPanel = scene.command_screen.help_panel
+	for i in panel._key_labels.size():
+		if panel._key_labels[i].text == "SPEED":
+			return panel._text_labels[i].text
+	return ""
+
+
 func test_lan_host_speed_is_refused() -> void:
 	var host := LanHost.new()
 	host.seed_value = 7
@@ -696,21 +729,11 @@ func test_lan_pause_freezes_display_timers_on_both_sides() -> void:
 		jscene.runner._process(0.05)
 	check(jscene.runner.display_xz(jscene.runner.battle.units[4]).distance_to(frozen) > 1e-6,
 		"joiner: the replica eases again once running")
+	r.free()
 	_free(hscene)
 	_free(jscene)
 
 
-## A small host battle with unit `id` given a move order, for state packets.
-func _host_battle_with_move(id: int) -> Battle:
-	var r := BattleRunner.new()
-	r.setup(7, [], TerrainGround.new())
-	r.running = false
-	var u: SimUnit = r.battle.units[id]
-	r.battle.order_move(u, u.position + Vector2(0.0, -60.0))
-	r.advance(1.0)
-	var b := r.battle
-	r.free()
-	return b
 
 
 ## REVIEW-correctness #5: Shift+1/2/3 are speed keys, so they must not also

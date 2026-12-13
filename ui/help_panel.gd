@@ -74,11 +74,16 @@ func _init() -> void:
 
 
 ## Swap the row set (offline vs LAN) and re-lay the grid.
+## Swap the row set (offline vs LAN) and re-lay the grid. The old labels are
+## freed here, not just detached: a detached Label keeps its RIDs until the
+## object itself is freed.
 func set_rows(rows: Array) -> void:
 	for l: Label in _key_labels:
 		l.get_parent().remove_child(l)
+		l.free()
 	for l: Label in _text_labels:
 		l.get_parent().remove_child(l)
+		l.free()
 	_key_labels.clear()
 	_text_labels.clear()
 	var grid := _title.get_parent().get_child(1) as GridContainer

@@ -144,7 +144,9 @@ func start() -> void:
 	audio.setup(runner, effects, displays, player_side)
 	if lan != null:
 		lan.attach(self)
-	command_screen.help_panel.set_rows(HelpPanel.HELP_ROWS_LAN)
+		# LAN has its own help rows: P pauses through the session and
+		# speed is fixed. Single-player keeps the default rows.
+		command_screen.help_panel.set_rows(HelpPanel.HELP_ROWS_LAN)
 	command_screen.command_bar.set_speed_text(speed_text())
 
 
