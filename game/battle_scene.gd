@@ -457,7 +457,10 @@ func _on_finished(result: Dictionary) -> void:
 
 
 ## The after-battle summary: its own scene, over this one, carrying the
-## result and the setup. This scene frees itself when the summary takes over.
+## result and the setup. Outside a LAN game this scene frees itself when the
+## summary takes over. In a LAN game the connection lives in this scene (the
+## lobby hands it over as a child), so the scene stays in the tree and hides
+## itself under the summary; "Back to start" frees the pair together.
 func _show_summary(result: Dictionary) -> void:
 	var summary: Control = (load(SUMMARY_SCENE) as PackedScene).instantiate()
 	summary.result = result
@@ -473,10 +476,15 @@ func _show_summary(result: Dictionary) -> void:
 	# summary shows the winner and battle length only, with one button.
 	summary.joiner = lan != null and runner is ReplicaRunner
 	var tree := get_tree()
-	tree.current_scene = null
 	tree.root.add_child(summary)
 	tree.current_scene = summary
-	queue_free()
+	if lan == null:
+		queue_free()
+	else:
+		# Stay in the tree, hidden under the summary: it owns the
+		# connection. "Back to start" frees it together with the summary.
+		summary.battle = self
+		set_process(false)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -484,10 +492,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if k == null or not k.pressed or k.echo:
 		return
 	if k.keycode == KEY_ESCAPE:
-		if use_summary:
-			# The summary scene takes over on the next frame; its own
-			# keys handle the finished battle from there (and leave the
-			# LAN game before going back).
+		# Once the battle is over the summary scene handles the keys (and
+		# leaves the LAN game before going back). Before that, Esc quits,
+		# saying goodbye in a LAN game first.
+		if use_summary and runner != null and runner.is_finished():
 			return
 		if lan != null:
 			lan.leave()

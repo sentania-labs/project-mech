@@ -125,3 +125,64 @@ func test_summary_buttons_swap_scenes() -> void:
 	_free(current)
 	_free(host)
 	tree.current_scene = null
+
+
+## A LAN joiner's summary: the replica never steps, so the screen shows the
+## winner and battle length only, with a single "Back to start" button that
+## says goodbye (lan.leave()) and frees the kept battle scene with it.
+func test_lan_joiner_summary_shows_only_back_to_start() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var runner := BattleRunner.new()
+	check(runner.setup(5, [1, 2], TerrainGround.new()), "setup")
+	runner.running = false
+	runner.advance(BattleRunner.MAX_SECONDS)
+	check(runner.is_finished(), "finished")
+	# A stub battle scene the summary keeps (as a LAN battle would be kept).
+	var kept := Node3D.new()
+	kept.name = "KeptBattle"
+	tree.root.add_child(kept)
+	# leave() only closes the (empty) multiplayer peer; watch it with a
+	# subclass instead.
+	var watcher := LanLeaveWatcher.new()
+	var left := [false]
+	watcher.left.connect(func() -> void: left[0] = true)
+	var host: Node = (load(SUMMARY_SCENE) as PackedScene).instantiate()
+	host.result = runner.result
+	host.lan = watcher
+	host.joiner = true
+	host.battle = kept
+	tree.root.add_child(host)
+	await tree.process_frame
+	var texts: Array = []
+	for l in host.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	var joined := "\n".join(texts)
+	var winner := int(runner.result.winner)
+	if winner == 0:
+		check("DRAW" in joined, "draw shown")
+	else:
+		check(("%s wins" % ResultPanel.side_name(winner).to_upper()) in joined, "winner shown")
+	check("Battle length" in joined, "battle length shown")
+	check("DEALT" not in joined, "no stat columns for the joiner")
+	check("Silt Kite" not in joined, "no mech list for the joiner")
+	var buttons: Array = host.find_children("*", "Button", true, false)
+	check_eq(buttons.size(), 1, "one button only")
+	check_eq(buttons[0].text, "Back to start", "the only button")
+	buttons[0].pressed.emit()
+	await tree.process_frame
+	check(left[0], "lan.leave() called before going back")
+	check(not is_instance_valid(kept), "the kept battle scene was freed")
+	var current: Node = tree.current_scene
+	var scene_script: String = current.get_script().resource_path if current != null and current.get_script() != null else ""
+	check_eq(scene_script, "res://game/main_menu.gd", "back to start")
+	_free(current)
+	_free(host)
+	watcher.free()
+	runner.free()
+	tree.current_scene = null
+
+
+class LanLeaveWatcher extends LanPeer:
+	signal left
+	func leave() -> void:
+		left.emit()

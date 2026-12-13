@@ -22,6 +22,10 @@ var lan: LanPeer = null
 ## True for the joiner's view: its replica never steps, so it has no stats;
 ## the screen shows winner and battle length only, with one button.
 var joiner := false
+## The LAN battle scene this summary was raised from. In a LAN game the
+## battle scene stays in the tree (it owns the connection), hidden under
+## this summary; "Back to start" frees it together with the summary.
+var battle: Node = null
 
 
 func _ready() -> void:
@@ -37,16 +41,19 @@ func _ready() -> void:
 
 func _start_battle(seed_value: int) -> void:
 	var tree := get_tree()
-	var battle: Node = (load(battle_scene) as PackedScene).instantiate()
-	battle.autostart = false
-	battle.player_side = setup.player_side if setup != null else 1
-	battle.both_auto = setup.both_auto if setup != null else true
-	battle.seed_value = seed_value
-	battle.battle_setup = setup
+	var next: Node = (load(battle_scene) as PackedScene).instantiate()
+	next.autostart = false
+	next.player_side = setup.player_side if setup != null else 1
+	next.both_auto = setup.both_auto if setup != null else true
+	next.seed_value = seed_value
+	next.battle_setup = setup
 	tree.current_scene = null
-	tree.root.add_child(battle)
-	tree.current_scene = battle
-	battle.call("start")
+	tree.root.add_child(next)
+	tree.current_scene = next
+	if battle != null and is_instance_valid(battle):
+		battle.get_parent().remove_child(battle)
+		battle.free()
+	next.call("start")
 	queue_free()
 
 
@@ -61,9 +68,11 @@ func _new_seed() -> int:
 func _back_to_start() -> void:
 	if lan != null:
 		lan.leave()
+	if battle != null and is_instance_valid(battle):
+		battle.get_parent().remove_child(battle)
+		battle.free()
 	var tree := get_tree()
 	var menu: Control = (load(MAIN_MENU_SCENE) as PackedScene).instantiate()
-	tree.current_scene = null
 	tree.root.add_child(menu)
 	tree.current_scene = menu
 	queue_free()
