@@ -60,6 +60,16 @@ func show_result(result: Dictionary, player_side: int, auto: bool) -> void:
 	visible = true
 	grow_horizontal = Control.GROW_DIRECTION_BOTH
 	grow_vertical = Control.GROW_DIRECTION_BOTH
+	_centre()
+
+
+## Its size settles a frame after the text changes; keep it centred.
+func _process(_delta: float) -> void:
+	if visible:
+		_centre()
+
+
+func _centre() -> void:
 	reset_size()
-	set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-	position.y -= 60.0
+	var area := (get_parent() as Control).size if get_parent() is Control else get_viewport_rect().size
+	position = ((area - size) * 0.5 - Vector2(0.0, 60.0)).max(Vector2.ZERO)

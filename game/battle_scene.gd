@@ -194,10 +194,11 @@ func _follow_action(delta: float) -> void:
 				b = runner.display_xz(e)
 	if best_d == INF:
 		return
-	# Frame both units of the pair; the command bar covers the bottom of the
-	# screen, so aim a little past the middle to keep them in the open part.
-	var centre := a.lerp(b, 0.5) + (b - a).normalized() * minf(best_d * 0.12, 25.0)
-	var zoom := clampf(best_d * 0.65 + 40.0, FOLLOW_MIN_ZOOM, 160.0)
+	# Frame both units of the pair. The camera looks from behind side one's
+	# unit, which shows lower on screen; the command bar covers the bottom, so
+	# aim short of the middle (toward that unit) and pull out to fit both.
+	var centre := a.lerp(b, 0.5) - (b - a).normalized() * best_d * 0.12
+	var zoom := clampf(best_d * 0.8 + 40.0, FOLLOW_MIN_ZOOM, 180.0)
 	if best_d > 320.0:
 		centre = a + (b - a).normalized() * 12.0
 		zoom = 80.0
