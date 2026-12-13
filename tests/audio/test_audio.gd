@@ -287,7 +287,10 @@ func test_battle_hit_falls_off_at_real_camera_zooms() -> void:
 		runner.battle.damage_location(target, "torso", 1.0)
 		runner.stepped.emit(runner.battle.take_events())
 		check_eq(GameAudio.active_count("impact_armour"), 1, "a real hit plays through the bridge")
-		await tree.create_timer(0.55).timeout
+		# Scene time can run ahead of playback after battle setup. Wait for
+		# the voice's finished signal to release it before changing the zoom.
+		while GameAudio.active_count("impact_armour") > 0:
+			await tree.process_frame
 		var peak := 0.0
 		for frame in capture.get_buffer(capture.get_frames_available()):
 			peak = maxf(peak, maxf(absf(frame.x), absf(frame.y)))
