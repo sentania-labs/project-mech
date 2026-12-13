@@ -41,7 +41,7 @@
     "recipe": "tools/art/heavy_01_cuts.json",
     "blender_version": "5.2.3 LTS",
     "file": "mechs/heavy_01/heavy_01.glb",
-    "bytes": 1762144,
+    "bytes": 1762140,
     "triangle_count": 33263,
     "parts": 12,
     "texture": {
@@ -50,7 +50,7 @@
       "height": 2048,
       "sha256": "47b4a8b8301b136d6f280375fa674811ec024ad04b2d2e12fcf61cae32a9fa64"
     },
-    "sha256": "c11515ee43780fe8c26b906e7bb8400a29ea462c9f5f4fc73b4975608bfe4164",
+    "sha256": "00d67de379906526b9d74b5a0d6cfbe4b4ef99339a9c0644407e56957a6aa441",
     "rest_pose": "Neutral, feet level and side by side."
   }
 }
