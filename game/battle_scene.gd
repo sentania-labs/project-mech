@@ -194,15 +194,16 @@ func _follow_action(delta: float) -> void:
 				b = runner.display_xz(e)
 	if best_d == INF:
 		return
-	# Frame both units of the pair. The camera looks from behind side one's
-	# unit, which shows lower on screen; the command bar covers the bottom, so
-	# aim short of the middle (toward that unit) and pull out to fit both.
-	var centre := a.lerp(b, 0.5) - (b - a).normalized() * best_d * 0.12
-	var zoom := clampf(best_d * 0.8 + 40.0, FOLLOW_MIN_ZOOM, 180.0)
+	# Look across the pair so the two units spread left and right on screen,
+	# clear of the command bar at the bottom.
+	var centre := a.lerp(b, 0.5)
+	var zoom := clampf(best_d * 0.75 + 45.0, FOLLOW_MIN_ZOOM, FOLLOW_MAX_ZOOM)
+	var yaw := SimUnit.heading_toward(b - a) + PI * 0.5
 	if best_d > 320.0:
+		# Still closing: stay near side one's unit, its target ahead.
 		centre = a + (b - a).normalized() * 12.0
 		zoom = 80.0
-	var yaw := SimUnit.heading_toward(b - a) + deg_to_rad(25.0)
+		yaw = SimUnit.heading_toward(b - a) + deg_to_rad(25.0)
 	var k := 1.0 if not _follow_ready else clampf(delta * 0.7, 0.0, 1.0)
 	_follow_ready = true
 	rig.set_focus(Vector2(rig.position.x, rig.position.z).lerp(centre, k))
