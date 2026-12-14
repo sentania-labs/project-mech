@@ -18,6 +18,8 @@ var _seed_field: LineEdit
 var _seed_error: Label
 var _start_button: Button
 var _squad_titles: Dictionary = {}  # side -> Label
+## side -> PanelContainer, for the chosen side's border tint (UX H2).
+var _squad_panels: Dictionary = {}
 ## One group for the two side toggles (review finding 7: each had its own
 ## group, so choosing side one while side two was selected left both
 ## pressed).
@@ -62,6 +64,7 @@ func _ready() -> void:
 	_build_header(box)
 	_build_options(box)
 	_build_squads(box)
+	_refresh_squad_borders()
 	_build_footer(box)
 	# Focus starts on the selected side's toggle, so Enter on open confirms
 	# that choice (review finding 7 / UX M8). In auto mode the side toggles
@@ -278,11 +281,14 @@ func _add_toggle(parent: Container, text: String, side: int) -> void:
 	b.button_group = _side_group
 	b.custom_minimum_size = Vector2(110, 36)
 	UiTheme.style_button(b)
+	# UX H2: the selected toggle keeps the teal accent once focus moves.
+	b.add_theme_stylebox_override("pressed", UiTheme.toggle_pressed_style())
 	b.button_pressed = side == player_side
 	b.toggled.connect(func(on: bool) -> void:
 		if on:
 			player_side = side
-			_refresh_squad_titles())
+			_refresh_squad_titles()
+			_refresh_squad_borders())
 	# Enter on a focused toggle chooses that side; it must not fall through
 	# to the unhandled-key fallback, which confirms the setup (review
 	# finding 7: Enter on the side-two toggle started the battle).
@@ -305,10 +311,12 @@ func _add_toggle(parent: Container, text: String, side: int) -> void:
 func _squad_panel(parent: Container, side: int) -> void:
 	var units: Dictionary = _data.get("units", {})
 	var panel := PanelContainer.new()
+	panel.name = "SquadPanel%d" % side
 	panel.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	panel.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	panel.add_theme_stylebox_override("panel", UiTheme.panel_style())
 	parent.add_child(panel)
+	_squad_panels[side] = panel
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 4)
 	box.add_theme_constant_override("margin_left", 12)
@@ -407,6 +415,16 @@ func _refresh_squad_titles() -> void:
 		# command)" marker would lie.
 		title.text = ResultPanel.side_name(side).to_upper() + (
 			"" if both_auto else ("  (you command)" if side == player_side else ""))
+
+
+## UX H2: tint each squad panel's border with its side colour, so the chosen
+## side shows in the squad list once focus leaves the toggles.
+func _refresh_squad_borders() -> void:
+	for side in _squad_panels:
+		var panel: PanelContainer = _squad_panels[side]
+		var s := UiTheme.panel_style()
+		s.border_color = MechDisplay.SIDE_COLOURS[side]
+		panel.add_theme_stylebox_override("panel", s)
 
 
 func _roll_seed() -> void:

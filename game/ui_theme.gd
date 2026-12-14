@@ -55,3 +55,12 @@ static func style_button(b: Button, accent: bool = false) -> void:
 	b.add_theme_color_override("font_color", TEXT)
 	b.add_theme_color_override("font_focus_color", TEXT)
 	b.add_theme_font_size_override("font_size", 16)
+
+
+## A toggle's pressed style (UX H2): the accent look even when the button is
+## styled plain, so a selected side toggle stays teal-bordered while
+## unselected, and unlike the hover it must not be focus-dependent.
+static func toggle_pressed_style() -> StyleBoxFlat:
+	var s := button_style(true)
+	s.bg_color = s.bg_color.darkened(0.02)
+	return s

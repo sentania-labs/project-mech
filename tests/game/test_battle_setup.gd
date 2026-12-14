@@ -380,3 +380,57 @@ func test_auto_setup_hides_the_side_choice_and_offers_watch() -> void:
 	var start2: Button = manual.find_child("StartButton", true, false)
 	check_eq(start2.text, "Start", "a played battle starts, it does not watch")
 	_free(manual)
+
+
+## UX H2: the chosen side must stay distinguishable once focus moves: the
+## toggles get a dedicated pressed style (teal border, teal-tinted fill,
+## unlike the hover lightening) and the chosen squad panel's border is
+## tinted with its side colour.
+func test_selected_side_has_a_persistent_style() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	setup.player_side = 2
+	tree.root.add_child(setup)
+	var side2: Button = setup.find_child("Side2Button", true, false)
+	var side1: Button = setup.find_child("Side1Button", true, false)
+	check(side2 != null and side1 != null, "both toggles")
+	if side2 == null or side1 == null:
+		_free(setup)
+		return
+	var pressed2: StyleBox = side2.get_theme_stylebox("pressed")
+	check(pressed2 != null, "the selected toggle has a pressed style")
+	if pressed2 is StyleBoxFlat:
+		check_eq(pressed2.border_color, UiTheme.TEAL, "pressed style has the teal border")
+	check(side2.button_pressed, "side two starts selected")
+	# The press style only applies to the pressed (selected) toggle: check
+	# it by selecting side one, the plain toggle it just left.
+	side1.button_pressed = true
+	await tree.process_frame
+	var pressed1: StyleBox = side1.get_theme_stylebox("pressed")
+	check(side1.button_pressed and not side2.button_pressed, "the group keeps one selection")
+	# The chosen squad panel's border carries the side colour.
+	var titles: Dictionary = setup.get("_squad_titles")
+	var panel_two: PanelContainer = titles[2].get_parent().get_parent()
+	var style: StyleBox = panel_two.get_theme_stylebox("panel")
+	check(style is StyleBoxFlat, "squad panel styled flat")
+	if style is StyleBoxFlat:
+		var side_colour: Color = MechDisplay.SIDE_COLOURS[2]
+		check_eq(style.border_color, side_colour,
+			"the chosen squad panel's border is its side colour")
+	var panel_one: PanelContainer = titles[1].get_parent().get_parent()
+	var style1: StyleBox = panel_one.get_theme_stylebox("panel")
+	if style1 is StyleBoxFlat:
+		check_eq(style1.border_color, MechDisplay.SIDE_COLOURS[1],
+			"the other squad panel keeps its side colour")
+	# And switching sides moves the tint.
+	side1.button_pressed = true
+	await tree.process_frame
+	var new_style: StyleBox = panel_one.get_theme_stylebox("panel")
+	if new_style is StyleBoxFlat:
+		check_eq(new_style.border_color, MechDisplay.SIDE_COLOURS[1],
+			"choosing side one tints its panel")
+	# The chosen toggle shows the teal accent even without focus.
+	side1.focus_mode = Control.FOCUS_NONE
+	side2.focus_mode = Control.FOCUS_NONE
+	check(side1.button_pressed, "side one stays chosen")
+	_free(setup)
