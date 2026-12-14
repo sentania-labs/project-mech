@@ -64,13 +64,17 @@ func _ready() -> void:
 	_build_squads(box)
 	_build_footer(box)
 	# Focus starts on the selected side's toggle, so Enter on open confirms
-	# that choice (review finding 7 / UX M8).
+	# that choice (review finding 7 / UX M8). In auto mode the side toggles
+	# are hidden, so focus starts on the seed field (Enter there confirms).
 	var selected := 0
 	for i in _side_buttons.size():
 		if _side_buttons[i].button_pressed:
 			selected = i
 			break
-	_side_buttons[selected].grab_focus()
+	if both_auto:
+		_seed_field.grab_focus()
+	else:
+		_side_buttons[selected].grab_focus()
 
 
 func _build_header(box: VBoxContainer) -> void:
@@ -91,7 +95,9 @@ func _build_header(box: VBoxContainer) -> void:
 	hint.size_flags_vertical = Control.SIZE_SHRINK_END
 	head.add_child(hint)
 	var sub := Label.new()
-	sub.text = "Choose the side you command and a battle seed."
+	# UX H1: an automatic battle has no side to choose.
+	sub.text = "Pick a seed and watch the battle." if both_auto \
+		else "Choose the side you command and a battle seed."
 	sub.add_theme_font_size_override("font_size", 15)
 	sub.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	box.add_child(sub)
@@ -106,6 +112,7 @@ func _build_options(box: VBoxContainer) -> void:
 	panel.add_child(row)
 
 	var side_box := VBoxContainer.new()
+	side_box.name = "SideBox"
 	row.add_child(side_box)
 	side_box.add_child(_field_label("SIDE"))
 	var side_row := HBoxContainer.new()
@@ -113,25 +120,49 @@ func _build_options(box: VBoxContainer) -> void:
 	side_box.add_child(side_row)
 	_add_toggle(side_row, "Side one", 1)
 	_add_toggle(side_row, "Side two", 2)
+	# UX H1: in a fully automatic battle nobody commands a side; the header
+	# already says so, the selector and the opponent line would lie.
+	side_box.visible = not both_auto
+	for b in _side_buttons:
+		b.visible = not both_auto
 
 	var foe_box := VBoxContainer.new()
 	row.add_child(foe_box)
-	foe_box.add_child(_field_label("OPPONENT"))
-	var foe_row := HBoxContainer.new()
-	foe_row.add_theme_constant_override("separation", 8)
-	foe_box.add_child(foe_row)
-	var auto_badge := Label.new()
-	auto_badge.text = "AUTOMATIC"
-	auto_badge.add_theme_font_size_override("font_size", 14)
-	auto_badge.add_theme_color_override("font_color", UiTheme.GOLD)
-	auto_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	foe_row.add_child(auto_badge)
-	var foe_text := Label.new()
-	foe_text.text = "computer orders the other side"
-	foe_text.add_theme_font_size_override("font_size", 14)
-	foe_text.add_theme_color_override("font_color", UiTheme.TEXT)
-	foe_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
-	foe_row.add_child(foe_text)
+	if both_auto:
+		# UX H1: both sides receive automatic orders; nobody watches a foe.
+		foe_box.add_child(_field_label("OPPONENT"))
+		var both_row := HBoxContainer.new()
+		both_row.add_theme_constant_override("separation", 8)
+		foe_box.add_child(both_row)
+		var auto_badge := Label.new()
+		auto_badge.text = "BOTH SIDES: AUTOMATIC"
+		auto_badge.add_theme_font_size_override("font_size", 14)
+		auto_badge.add_theme_color_override("font_color", UiTheme.GOLD)
+		auto_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		both_row.add_child(auto_badge)
+		var watch_text := Label.new()
+		watch_text.text = "you watch"
+		watch_text.add_theme_font_size_override("font_size", 14)
+		watch_text.add_theme_color_override("font_color", UiTheme.TEXT)
+		watch_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		both_row.add_child(watch_text)
+	else:
+		foe_box.add_child(_field_label("OPPONENT"))
+		var foe_row := HBoxContainer.new()
+		foe_row.add_theme_constant_override("separation", 8)
+		foe_box.add_child(foe_row)
+		var foe_badge := Label.new()
+		foe_badge.text = "AUTOMATIC"
+		foe_badge.add_theme_font_size_override("font_size", 14)
+		foe_badge.add_theme_color_override("font_color", UiTheme.GOLD)
+		foe_badge.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		foe_row.add_child(foe_badge)
+		var foe_text := Label.new()
+		foe_text.text = "computer orders the other side"
+		foe_text.add_theme_font_size_override("font_size", 14)
+		foe_text.add_theme_color_override("font_color", UiTheme.TEXT)
+		foe_text.vertical_alignment = VERTICAL_ALIGNMENT_CENTER
+		foe_row.add_child(foe_text)
 
 	var spacer := Control.new()
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -223,7 +254,8 @@ func _build_footer(box: VBoxContainer) -> void:
 	row.add_child(back)
 	_start_button = Button.new()
 	_start_button.name = "StartButton"
-	_start_button.text = "Start"
+	# UX H1 / L7: in an automatic battle the button offers a watch.
+	_start_button.text = "Watch" if both_auto else "Start"
 	_start_button.custom_minimum_size = Vector2(140, 42)
 	UiTheme.style_button(_start_button, true)
 	_start_button.pressed.connect(_start)
@@ -371,7 +403,10 @@ func _weapon_list(def: Dictionary) -> Array[String]:
 func _refresh_squad_titles() -> void:
 	for side in _squad_titles:
 		var title: Label = _squad_titles[side]
-		title.text = ResultPanel.side_name(side).to_upper() + ("  (you command)" if side == player_side else "")
+		# UX H1: in an automatic battle nobody commands a side; the "(you
+		# command)" marker would lie.
+		title.text = ResultPanel.side_name(side).to_upper() + (
+			"" if both_auto else ("  (you command)" if side == player_side else ""))
 
 
 func _roll_seed() -> void:

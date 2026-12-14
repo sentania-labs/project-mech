@@ -344,3 +344,39 @@ func test_enter_on_start_launches_one_battle() -> void:
 	_free(battle)
 	_free(menu)
 	tree.current_scene = null
+
+
+## UX H1: with both sides on automatic ("Watch automatic battle"), the setup
+## must not lie: no SIDE block, no "(you command)", "BOTH SIDES: AUTOMATIC"
+## and the Start button reads "Watch". A played battle keeps the selector.
+func test_auto_setup_hides_the_side_choice_and_offers_watch() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	setup.both_auto = true
+	tree.root.add_child(setup)
+	var side1: Node = setup.find_child("Side1Button", true, false)
+	var side2: Node = setup.find_child("Side2Button", true, false)
+	check(side1 != null and not side1.visible, "no side-one toggle in auto mode")
+	check(side2 != null and not side2.visible, "no side-two toggle in auto mode")
+	var labels: Array = []
+	for l in setup.find_children("*", "Label", true, false):
+		if l.is_visible_in_tree():
+			labels.append(l.text)
+	var joined := "\n".join(labels)
+	check("BOTH SIDES: AUTOMATIC" in joined, "auto mode says both sides automatic: %s" % joined)
+	check("you command" not in joined, "no 'you command' in auto mode: %s" % joined)
+	check("computer orders the other side" not in joined,
+		"the one-sided opponent line is gone in auto mode: %s" % joined)
+	var start_btn: Button = setup.find_child("StartButton", true, false)
+	check(start_btn != null, "start button")
+	if start_btn != null:
+		check_eq(start_btn.text, "Watch", "the button says Watch in auto mode")
+	_free(setup)
+
+	# A played battle keeps the side selector and "Start".
+	var manual: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(manual)
+	check(manual.find_child("Side1Button", true, false).visible, "side toggles stay in a played battle")
+	var start2: Button = manual.find_child("StartButton", true, false)
+	check_eq(start2.text, "Start", "a played battle starts, it does not watch")
+	_free(manual)
