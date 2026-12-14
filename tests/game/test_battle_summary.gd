@@ -612,3 +612,46 @@ func test_summary_column_is_centred_without_a_hole() -> void:
 	check(box_rect.size.y >= margin.get_global_rect().size.y - 61.0,
 		"the column fills the margin's inner area: %s vs %s" % [str(box_rect.size), str(margin.get_global_rect().size)])
 	_free(screen)
+
+
+## UX M5: the joiner's summary is top-heavy with a stale hint. The column is
+## centred vertically, the hint says "Enter or Esc: back to start", and the
+## note is TEXT colour at 16 px.
+func test_joiner_summary_is_centred_with_a_clear_hint() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen := preload("res://game/battle_summary_screen.gd").new()
+	screen.joiner = true
+	screen.result = {"winner": 2, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": []}
+	tree.root.add_child(screen)
+	await tree.process_frame
+	await tree.process_frame
+	var labels: Array = []
+	var buttons: Array = []
+	for n in screen.find_children("*", "Button", true, false):
+		buttons.append(n)
+	for l in screen.find_children("*", "Label", true, false):
+		labels.append(l)
+	var texts: Array = []
+	for l in labels:
+		texts.append(l.text)
+	var joined := "\n".join(texts)
+	# The hint matches what the joiner can do.
+	check("Enter or Esc" in joined, "the hint says Enter or Esc: %s" % joined)
+	check("Tab: next button" not in joined, "no stale Tab hint: %s" % joined)
+	# The note is readable: TEXT colour, 16 px.
+	var note_found := false
+	for l in labels:
+		if "Per-mech numbers" in l.text:
+			note_found = true
+			check_eq(l.get_theme_font_size("font_size"), 16, "the note is 16 px")
+			check_eq(l.get_theme_color("font_color"), UiTheme.TEXT, "the note is TEXT colour")
+	check(note_found, "the note is shown to the joiner")
+	# The column is centred: with one button the content sits in the middle
+	# of the screen, not pinned to the top.
+	var first_label_y := INF
+	for l in labels:
+		if not l.text.is_empty():
+			first_label_y = minf(first_label_y, l.get_global_rect().position.y)
+	check(first_label_y > 100.0, "the joiner's content is centred, not top-pinned: first label at y=%s" % str(first_label_y))
+	_free(screen)

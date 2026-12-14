@@ -47,8 +47,18 @@ func _ready() -> void:
 	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(box)
 
+	if joiner:
+		# UX M5: no tables to expand, so the column centres itself: equal
+		# spacers above and below the content.
+		var top_spacer := Control.new()
+		top_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(top_spacer)
 	_build_header(box)
 	_build_sides(box)
+	if joiner:
+		var bottom_spacer := Control.new()
+		bottom_spacer.size_flags_vertical = Control.SIZE_EXPAND_FILL
+		box.add_child(bottom_spacer)
 	_build_footer(box)
 	_buttons[0].grab_focus()
 
@@ -96,10 +106,11 @@ func _build_header(box: VBoxContainer) -> void:
 	box.add_child(sub)
 	if joiner:
 		# The joiner's replica never steps, so it has no per-unit numbers.
+		# UX M5: readable, not a dim whisper.
 		var note := Label.new()
 		note.text = "Per-mech numbers stay with the host in a LAN game."
-		note.add_theme_font_size_override("font_size", 14)
-		note.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		note.add_theme_font_size_override("font_size", 16)
+		note.add_theme_color_override("font_color", UiTheme.TEXT)
 		note.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 		box.add_child(note)
 
@@ -252,7 +263,9 @@ func _build_footer(box: VBoxContainer) -> void:
 		_add_button(row, "Same battle again", func() -> void: same_battle.emit())
 	_add_button(row, "Back to start", func() -> void: back_to_start.emit())
 	var hint := Label.new()
-	hint.text = "Tab: next button   Enter: choose   Esc: back to start"
+	# UX M5: the joiner has one button; the hint says what it does.
+	hint.text = "Enter or Esc: back to start" if joiner \
+		else "Tab: next button   Enter: choose   Esc: back to start"
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	hint.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
