@@ -99,7 +99,11 @@ func _build_header(box: VBoxContainer) -> void:
 
 	var t := float(result.get("time", 0.0))
 	var sub := Label.new()
-	sub.text = "Battle length %d:%02d  -  %s" % [int(t) / 60, int(t) % 60, str(result.get("reason", ""))]
+	# UX L8: a proper separator and a capitalised reason, not " -  time limit".
+	var reason := str(result.get("reason", ""))
+	if not reason.is_empty():
+		reason = reason[0].to_upper() + reason.substr(1)
+	sub.text = "Battle length %d:%02d  ·  %s" % [int(t) / 60, int(t) % 60, reason]
 	sub.add_theme_font_size_override("font_size", 16)
 	sub.add_theme_color_override("font_color", UiTheme.TEXT)
 	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
@@ -187,7 +191,12 @@ func _side_panel(parent: Container, side: int, stats: Array) -> void:
 			else Color(0.94, 0.96, 0.98)
 		if not s.survived:
 			name_colour = name_colour.darkened(0.35)
-		_cell(grid, "%s (%s)" % [s.name, s["class"]], HORIZONTAL_ALIGNMENT_LEFT, name_colour)
+		var name_cell := _cell(grid, "%s (%s)" % [s.name, String(s["class"]).to_upper()],
+			HORIZONTAL_ALIGNMENT_LEFT, name_colour)
+		# UX L4: a long name must not widen the grid past the panel.
+		name_cell.custom_minimum_size = Vector2(220, 0)
+		name_cell.clip_text = true
+		name_cell.tooltip_text = name_cell.text
 		_number_cell(grid, dealt, s.survived)
 		_number_cell(grid, taken, s.survived)
 		_number_cell(grid, int(s.lost), s.survived)
@@ -244,13 +253,14 @@ func _number_cell(grid: GridContainer, n: int, survived := true, total := false)
 	_cell(grid, str(n), HORIZONTAL_ALIGNMENT_RIGHT, colour)
 
 
-func _cell(grid: GridContainer, text: String, align: int, colour: Color, size: int = 14) -> void:
+func _cell(grid: GridContainer, text: String, align: int, colour: Color, size: int = 14) -> Label:
 	var l := Label.new()
 	l.text = text
 	l.horizontal_alignment = align
 	l.add_theme_font_size_override("font_size", size)
 	l.add_theme_color_override("font_color", colour)
 	grid.add_child(l)
+	return l
 
 
 func _build_footer(box: VBoxContainer) -> void:

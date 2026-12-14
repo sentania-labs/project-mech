@@ -551,11 +551,11 @@ func test_summary_marks_the_top_dealer_and_totals() -> void:
 	check("2/3" in texts, "survivors shown as a fraction: %s" % str(texts))
 	# The top dealer (Alpha, 100) is gold; the others on that side are not.
 	var alpha_row: Array = []
-	for l in by_text.get("Alpha (light)", []):
+	for l in by_text.get("Alpha (LIGHT)", []):
 		alpha_row.append(l)
 	check(not alpha_row.is_empty(), "Alpha listed")
 	for l in screen.find_children("*", "Label", true, false):
-		if l.text == "Alpha (light)":
+		if l.text == "Alpha (LIGHT)":
 			check_eq(l.get_theme_color("font_color"), UiTheme.GOLD,
 				"the top damage dealer is gold")
 	# Zeros dim: Beta dealt 0, Gamma taken 0.
@@ -654,4 +654,39 @@ func test_joiner_summary_is_centred_with_a_clear_hint() -> void:
 		if not l.text.is_empty():
 			first_label_y = minf(first_label_y, l.get_global_rect().position.y)
 	check(first_label_y > 100.0, "the joiner's content is centred, not top-pinned: first label at y=%s" % str(first_label_y))
+	_free(screen)
+
+
+## UX L4/L5/L8: the summary's mech column caps its width (a long name must
+## not push STATUS past the panel), the class is upper case like on setup,
+## and the battle-length line uses a proper separator and capitalised reason.
+func test_summary_long_names_capped_and_lines_polished() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen := preload("res://game/battle_summary_screen.gd").new()
+	screen.result = {"winner": 1, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": [
+			{"name": "VeryLongMechNameThatGoes", "class": "assault", "side": 1,
+				"dealt": 10.0, "taken": 0.0, "lost": 0, "kills": 0, "survived": true}]}
+	tree.root.add_child(screen)
+	await tree.process_frame
+	await tree.process_frame
+	var texts: Array = []
+	for l in screen.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	var joined := "\n".join(texts)
+	# L5: the class is upper case, as on the setup screen.
+	check("VeryLongMechNameThatGoes (ASSAULT)" in joined, "class upper case: %s" % joined)
+	# L8: the battle-length line: "1:16 · Time limit", not " -  time limit".
+	check("1:16 · Time limit" in joined.replace("  ", " "), "separator and capitalised reason: %s" % joined)
+	check("  -  " not in joined, "no double-hyphen separator: %s" % joined)
+	# L4: the mech column is capped; the panel does not grow past its base.
+	var panel: PanelContainer = null
+	for c in screen.find_children("*", "PanelContainer", true, false):
+		if c.custom_minimum_size.x >= 500.0:
+			panel = c
+			break
+	check(panel != null, "side panel found")
+	if panel != null:
+		var r: Rect2 = panel.get_global_rect()
+		check(r.size.x <= 700.0, "the panel stays capped: %s" % str(r.size))
 	_free(screen)
