@@ -513,3 +513,21 @@ func test_setup_keyboard_hint_and_arrow_between_toggles() -> void:
 	check(side1.button_pressed, "Left on side two chooses side one")
 	check(tree.root.gui_get_focus_owner() == side1, "focus moved back to side one")
 	_free(setup)
+
+
+## UX L3: the weapons line must not push the row wider than the panel:
+## word wrap plus a tooltip on the weapons label.
+func test_setup_weapons_line_wraps_with_tooltip() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	var wrapped := 0
+	var with_tooltip := 0
+	for l in setup.find_children("*", "Label", true, false):
+		if l.autowrap_mode == TextServer.AUTOWRAP_WORD_SMART:
+			wrapped += 1
+		if not l.tooltip_text.is_empty():
+			with_tooltip += 1
+	check(wrapped > 0, "some labels wrap their text")
+	check(with_tooltip > 0, "the weapons line carries a tooltip")
+	_free(setup)

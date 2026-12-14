@@ -379,12 +379,18 @@ func _unit_line(def: Dictionary) -> Control:
 	name_lbl.text = String(def.get("display_name", "?"))
 	name_lbl.add_theme_font_size_override("font_size", 16)
 	name_lbl.add_theme_color_override("font_color", Color(0.94, 0.96, 0.98))
+	# UX L3: a long name must not widen the row past the panel.
+	name_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	name_lbl.tooltip_text = name_lbl.text
 	left.add_child(name_lbl)
 	var weapons := _weapon_list(def)
 	var w_lbl := Label.new()
 	w_lbl.text = "no weapons" if weapons.is_empty() else ", ".join(weapons)
 	w_lbl.add_theme_font_size_override("font_size", 12)
 	w_lbl.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	# UX L3: a long weapon list wraps instead of pushing the row wider.
+	w_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	w_lbl.tooltip_text = w_lbl.text
 	left.add_child(w_lbl)
 
 	var cls := Label.new()
