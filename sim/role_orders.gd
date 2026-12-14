@@ -285,11 +285,37 @@ static func _pick_light_target(b: Battle, u: SimUnit, squad_targets: Dictionary,
 static func _pick_medium_target(b: Battle, u: SimUnit, squad_targets: Dictionary) -> SimUnit:
 	var shared := _nearest_squad_target(b, u, squad_targets)
 	if shared == null:
+		# One ally already on a target is a fight worth joining when the
+		# medium's own gun reaches it: a single commitment is not the squad
+		# commitment (two attackers), but it is still where the fight is.
+		shared = _nearest_single_commitment(b, u)
+	if shared == null:
 		shared = _nearest_reachable_enemy(b, u)
 	if shared != null and _class_of(shared) == "light" \
 			and u.position.distance_to(shared.position) > LIGHT_STAND_DOWN:
 		return null  # a scout that poked in from far away is not chased
 	return shared
+
+
+## The nearest enemy one ally is already attacking and the medium's own
+## weapons can reach, or null.
+static func _nearest_single_commitment(b: Battle, u: SimUnit) -> SimUnit:
+	var best: SimUnit = null
+	var best_d := INF
+	for e in enemies(b, u):
+		var attackers := 0
+		for a in b.units:
+			if a.destroyed or a.side != u.side or a.order != SimUnit.Order.ATTACK:
+				continue
+			if b.get_unit(a.order_target) == e:
+				attackers += 1
+		if attackers < 1:
+			continue
+		var d := u.position.distance_squared_to(e.position)
+		if d < best_d and _in_weapon_range(u, e):
+			best_d = d
+			best = e
+	return best
 
 
 ## A scout fighting a heavy that is not a squad target keeps its distance

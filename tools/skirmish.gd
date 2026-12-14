@@ -50,6 +50,11 @@ static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: floa
 				"reason": "both sides destroyed" if one == two else "side destroyed", "steps": b.step_count}
 		if not armed(b, 1) and not armed(b, 2):
 			return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
+		# Neither side can fire at anything and nothing is in flight: the
+		# fight is a stalemate (two assaults permanently reloading at each
+		# other ran seed 3 to the time limit), not a battle still fought.
+		if one > 0 and two > 0 and b.shots.is_empty() and not _any_shot_possible(b):
+			return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
 		if b.step_count >= limit:
 			return {"winner": 0, "time": b.time(), "reason": "time limit", "steps": b.step_count}
 	return {}
@@ -92,3 +97,24 @@ static func survivors(b: Battle) -> Array[String]:
 		out.append("side %d %-10s %s" % [u.side, u.definition.id,
 			"undamaged" if parts.is_empty() else ", ".join(parts)])
 	return out
+
+
+## True when any living unit could fire at any living enemy from where it
+## stands: a weapon off reload and not overheated, with the enemy inside
+## its range limits.
+static func _any_shot_possible(b: Battle) -> bool:
+	for u in b.units:
+		if u.destroyed:
+			continue
+		var working := u.active_weapons()
+		if working.is_empty():
+			continue
+		for e in b.units:
+			if e.destroyed or e.side == u.side:
+				continue
+			var d := u.position.distance_to(e.position)
+			for i in working:
+				var w: Dictionary = u.weapon_defs[i]
+				if u.weapon_state.can_fire(i, d) and d >= float(w.min_range) and d <= float(w.max_range):
+					return true
+	return false

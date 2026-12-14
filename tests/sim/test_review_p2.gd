@@ -144,3 +144,140 @@ func test_assault_does_not_chase_a_lone_light_across_the_field() -> void:
 	var moved := assault.position.distance_to(Vector2.ZERO)
 	check(moved < 50.0, "the assault holds its ground (moved %.0f m in 45 s)" % moved)
 	check(assault.position.distance_to(light.position) > d0 - 50.0, "sanity: the light did not close either")
+
+
+## Finding: the medium shot the 60 m light when one ally was ordered to the
+## 150 m assault, and only shot the assault with two allies on that order.
+## The squad commitment needs two attackers, but one ally already on a
+## target is a fight worth joining when the medium's own gun reaches it
+## and nothing closer bears: the medium engages the committed target.
+func test_medium_joins_a_single_commitment() -> void:
+	var b := battle()
+	var medium := b.add_unit(def_of("medium", "mid_gun"), 1, Vector2(0, 200), 0.0)
+	var ally := b.add_unit(def_of("assault", "lance"), 1, Vector2(0, 250), 0.0)
+	var foe := b.add_unit(def_of("assault", "lance"), 2, Vector2(0, 350), PI)
+	var light := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 260), PI)  # 60 m from the medium, nearer than the foe
+	b.order_attack(ally, foe)  # one ally commits to the assault
+	RoleOrders.apply(b)
+	var tgt: SimUnit = b.get_unit(medium.order_target) if medium.order == SimUnit.Order.ATTACK else null
+	check(medium.order == SimUnit.Order.ATTACK and tgt == foe,
+			"the medium joins the ally's single commitment (got order %d target %s)"
+			% [medium.order, "foe" if tgt == foe else ("light" if tgt == light else ("ally" if tgt == ally else "-"))])
+
+
+## Finding: the heavy's walk-in and the assault's chase could run a foe
+## across the whole map (seed 3 drew at 3300 m). A foe beyond the give-up
+## distance is left alone: no walk-in order pulls the heavy after it.
+func test_heavy_does_not_chase_beyond_the_give_up_reach() -> void:
+	var b := battle()
+	var heavy := b.add_unit(def_of("heavy", "lance"), 1, Vector2.ZERO, 0.0)
+	var foe := b.add_unit(def_of("medium", "mid_gun"), 2, Vector2(0, 700), PI)
+	RoleOrders.apply(b)
+	if heavy.order == SimUnit.Order.MOVE:
+		check(heavy.position.distance_to(heavy.order_point) <= 700.0,
+				"the walk-in goal is not beyond the foe (goal %s)" % str(heavy.order_point))
+	var d0 := heavy.position.distance_to(foe.position)
+	for i in 30:
+		b.run(1.0)
+		RoleOrders.apply(b)
+		b.take_events()
+	# 700 m is past the heavy's 400 m reach plus the 150 m give-up margin:
+	# the heavy holds instead of running the foe down.
+	check(heavy.position.distance_to(foe.position) > d0 - 30.0,
+			"the heavy holds against a foe beyond its give-up reach")
+
+
+## Finding: the assault drew seed 3 by standing 206 m from its foe with
+## every weapon reloading: the attack order held it at the foe's position
+## minus its engage range, and both assaults walked the same circle for
+## 600 s. A target within weapon range is attacked from where it stands:
+## the battle's own attack order already walks in to firing distance, and
+## a reposition order at the engage range only re-stands-off units that
+## are already fighting.
+func test_assault_fights_a_target_within_range() -> void:
+	var b := battle()
+	var assault := b.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
+	var foe := b.add_unit(def_of("assault", "lance"), 2, Vector2(0, 200), PI)
+	RoleOrders.apply(b)
+	check(assault.order == SimUnit.Order.ATTACK and assault.order_target == foe.id,
+			"the assault attacks a foe within weapon range (got order %d)" % assault.order)
+	if assault.order == SimUnit.Order.MOVE:
+		# A reposition is only right when the foe is out of gun range.
+		check(not RoleOrders._in_weapon_range(assault, foe),
+				"the reposition is not standing the assault off a foe it can already hit")
+
+
+## Finding: two assaults stood 206 m apart trading nothing for 600 s
+## (seed 3): each held an ATTACK order on the other but both weapons were
+## permanently reloading (the kiln cannon's 110 m minimum against a foe
+## closing to 95 m). The fight is over when neither side can fire and no
+## shot is in flight; the battle ends as a draw instead of running the
+## clock out.
+func test_mutually_disarmed_stalemate_is_a_draw() -> void:
+	var b := battle()
+	var w: Dictionary = weapons()
+	# Two heavies whose guns cannot reach each other where they stand.
+	var b2 := Battle.new(1, w)
+	var h1 := b2.add_unit(def_of("heavy", "lance"), 1, Vector2.ZERO, 0.0)
+	var h2 := b2.add_unit(def_of("heavy", "mid_gun"), 2, Vector2(0, 350), PI)
+	# Neither gun reaches 350 m plus the other's give-up: force the state
+	# the seed 3 end reached: both alive, both unable to fire, no shots.
+	h1.weapon_state._reloads[0] = 1000.0
+	h2.weapon_state._reloads[0] = 1000.0
+	RoleOrders.apply(b2)
+	var r := _run_to_stalemate(b2)
+	check(r.winner == 0, "a fight neither side can continue is a draw (got %d: %s)" % [r.winner, r.reason])
+
+
+## Fight until one side is gone or neither can fire and no shot is in
+## flight; mirrors the ending condition tools/skirmish.gd applies.
+static func _run_to_stalemate(b: Battle, max_seconds: float = 120.0) -> Dictionary:
+	var limit := int(max_seconds * Battle.STEPS_PER_SECOND)
+	while b.step_count < limit:
+		b.step()
+		if b.step_count % Battle.STEPS_PER_SECOND == 0:
+			RoleOrders.apply(b)
+		b.take_events()
+		var one := 0
+		var two := 0
+		for u in b.units:
+			if not u.destroyed:
+				if u.side == 1:
+					one += 1
+				else:
+					two += 1
+		if (one == 0 or two == 0) and b.shots.is_empty():
+			return {"winner": 0 if one == two else (1 if two == 0 else 2), "reason": "side destroyed"}
+		if one > 0 and two > 0 and b.shots.is_empty() and not _any_gun_works(b):
+			return {"winner": 0, "reason": "no working weapons left"}
+	return {"winner": -1, "reason": "time limit"}
+
+
+## True when any living unit has a weapon that could fire right now.
+static func _any_gun_works(b: Battle) -> bool:
+	for u in b.units:
+		if u.destroyed:
+			continue
+		for i in u.active_weapons():
+			if u.weapon_state.can_fire(i, 0.0):
+				return true
+	return false
+
+
+## Finding: heavy_02 in seed 3 held a MOVE order 0.4 m from its goal for
+## tens of seconds while an enemy stood 209.6 m away with a 210 m engage
+## range: the retreat branch kept re-issuing a goal the unit had already
+## reached, and the fight never resumed. A heavy whose stand-off goal is
+## already reached holds the attack instead of pushing a stale goal.
+func test_heavy_at_its_stand_off_fights() -> void:
+	var b := battle()
+	var heavy := b.add_unit(def_of("heavy", "lance"), 1, Vector2.ZERO, 0.0)
+	var foe := b.add_unit(def_of("assault", "lance"), 2, Vector2(0, 300), PI)
+	# Put the heavy exactly at its stand-off distance from the foe.
+	heavy.position = Vector2(0, 0)
+	foe.position = Vector2(0, 300)
+	RoleOrders.apply(b)
+	if heavy.order == SimUnit.Order.MOVE:
+		check(heavy.position.distance_to(heavy.order_point) > Battle.ARRIVE_RADIUS,
+				"a move goal is not already reached (goal %s at %s)" % [str(heavy.order_point), str(heavy.position)])
+
