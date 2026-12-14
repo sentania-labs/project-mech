@@ -9,6 +9,7 @@ code reads this state and the event list; it never writes them.
 | `sim_unit.gd` | `SimUnit` | one mech's state: position, heading, speed, armour, structure, mounts, weapon and heat state, engage range |
 | `accuracy.gd` | `Accuracy` | chance to hit; every accuracy number is here |
 | `auto_orders.gd` | `AutoOrders` | tests and demos only: each unit attacks the nearest living enemy, switching when another is strictly nearer |
+| `role_orders.gd` | `RoleOrders` | opponent behaviour by weight class (light scout, medium support, heavy range, assault anchor), heat management and focus fire |
 | `ground.gd` | `Ground` | ground interface, flat and dry by default |
 | `hit_table.gd` | `HitTable` | shot arc and hit location table |
 | `weapons/weapon_state.gd` | | one unit's reload timers and heat (see `weapons/README.md`) |
@@ -24,7 +25,7 @@ b.step()                               # one step of Battle.DT = 1/30 s
 for e in b.take_events(): ...          # read and clear
 ```
 
-`tools/fight.sh [seed]` fights the eight real units with `AutoOrders` and
+`tools/fight.sh [seed]` fights the eight real units with `RoleOrders` and
 prints the log. The fight ends when a side is gone and no shot is still in
 flight (both gone is a draw). `tools/skirmish.gd` holds that setup for tests.
 

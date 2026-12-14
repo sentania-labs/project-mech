@@ -36,8 +36,29 @@ func test_replica_follows_host() -> void:
 	rep.step_once()
 	rep.advance(5.0)
 	check_eq(rep.battle.time(), t, "never steps")
-	host.concede(1, "side two disconnected")
+	# The result travels too: the fight's own if it ended inside the 90 s,
+	# else a concede.
+	if not host.is_finished():
+		host.concede(1, "side two disconnected")
+	check(host.is_finished(), "the host has a result")
 	check(rep.apply_result(NetProtocol.encode_result(host.result)), "result")
+	check_eq(rep.result.winner, host.result.winner, "winner")
+	check_eq(rep.result.reason, host.result.reason, "reason")
+	host.free()
+	rep.free()
+
+
+func test_replica_receives_a_concede() -> void:
+	var host := BattleRunner.new()
+	host.setup(3, [1, 2], Ground.new())
+	host.running = false
+	var rep := ReplicaRunner.new()
+	rep.setup(3, [], Ground.new())
+	host.advance(5.0)
+	check(not host.is_finished(), "still fighting at 5 s")
+	rep.apply_state(NetProtocol.unpack(NetProtocol.pack(NetProtocol.encode_state(host.battle))))
+	host.concede(1, "side two disconnected")
+	check(rep.apply_result(NetProtocol.unpack(NetProtocol.pack(NetProtocol.encode_result(host.result)))), "result")
 	check_eq(rep.result.winner, 1, "winner")
 	check_eq(rep.result.reason, "side two disconnected", "reason")
 	host.free()

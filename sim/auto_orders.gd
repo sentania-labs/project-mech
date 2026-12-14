@@ -6,6 +6,8 @@ extends RefCounted
 ## own side has line of sight to within SENSOR_RANGE, even if the sight was
 ## lost since: the side knows where it was), switching whenever another
 ## spotted enemy is strictly nearer. On an exact tie it keeps its target.
+## For behaviour by weight class (scouting, holding range, focusing fire,
+## heat management) see RoleOrders in sim/role_orders.gd.
 
 
 static func apply(b: Battle) -> void:

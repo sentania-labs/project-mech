@@ -84,6 +84,9 @@ func test_side_two_option() -> void:
 
 func test_move_order_from_sink_moves_unit() -> void:
 	var scene := _make_scene()
+	# The sink is under test, not the opponent: with the computer opponent
+	# firing, an opening hit can take the unit's leg and leave it crawling.
+	scene.runner.auto_sides = [] as Array[int]
 	var uid: int = scene.view.get_squad_ids()[0]
 	var u: SimUnit = scene.runner.battle.get_unit(uid)
 	var start := u.position
