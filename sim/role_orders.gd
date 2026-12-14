@@ -596,42 +596,35 @@ static func _pick_assault_target(b: Battle, u: SimUnit, squad_targets: Dictionar
 	return best
 
 
-## The assault advances on: the middle of the enemies it can still fight
-## (anything within its guns' reach or the advance radius). Enemies it
-## will not engage (a scout across the field) do not drag the objective.
-## A disarmed enemy cannot fight at all: walking across the field to sit
-## on one stalls the fight to the time limit, so it is no objective. An
-## armed enemy beyond even the advance radius still counts: it may be the
-## last one left, and the assault must advance on it rather than stall.
+## The assault advances on: the middle of the enemies it can still fight.
+## Enemies it will not engage (a scout across the field) do not drag the
+## objective, and a disarmed enemy cannot fight at all: walking across the
+## field to sit on one stalls the fight to the time limit, so it is no
+## objective. When no armed foe is within the engage radius the assault
+## still walks toward the nearest armed one: the fight is out there and
+## freezing in place lets the whole battle stall (the seed 7 opening has
+## every enemy past 500 m).
 static func _objective(b: Battle, u: SimUnit) -> Variant:
 	var foes := enemies(b, u)
 	if foes.is_empty():
 		return null
 	var near := 0
 	var sum := Vector2.ZERO
+	var nearest: SimUnit = null
 	for e in foes:
 		if e.active_weapons().is_empty():
 			continue  # disarmed: cannot fight, not worth walking to
 		if _class_of(e) == "light" and u.position.distance_to(e.position) > LIGHT_STAND_DOWN:
 			continue  # a scout across the field is not an objective: the
 			# assault does not chase lights it cannot shoot
+		if nearest == null:
+			nearest = e
+		if u.position.distance_to(e.position) > ASSAULT_ENGAGE_RADIUS:
+			continue  # beyond the engage radius: not part of the fight here
 		sum += e.position
 		near += 1
 	if near == 0:
-		return null
-	var best: SimUnit = null
-	var best_d := INF
-	for e in foes:
-		if e.active_weapons().is_empty():
-			continue
-		if _class_of(e) == "light" and u.position.distance_to(e.position) > LIGHT_STAND_DOWN:
-			continue
-		var d := u.position.distance_to(e.position)
-		if d < best_d:
-			best_d = d
-			best = e
-	if best != null and best_d > ASSAULT_ENGAGE_RADIUS:
-		return best.position  # lone armed enemy far off: advance on it
+		return nearest.position if nearest != null else null
 	return sum / float(near)
 
 

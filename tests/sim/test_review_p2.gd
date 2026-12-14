@@ -345,3 +345,52 @@ func test_role_orders_only_fight_spotted_enemies() -> void:
 	RoleOrders.apply(b)
 	check(heavy.order == SimUnit.Order.ATTACK and heavy.order_target == foe.id,
 			"the heavy attacks once the enemy is spotted (got order %d)" % heavy.order)
+
+
+## The assault must not freeze while the fight is out of reach: with every
+## enemy past its 500 m engage radius it walks toward the nearest armed
+## one, so the seed 7 opening (all enemies past 567 m) closes instead of
+## standing still for the whole battle.
+func test_assault_closes_on_a_distant_lone_heavy() -> void:
+	var b := battle()
+	var assault := b.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
+	var heavy := b.add_unit(def_of("heavy", "lance"), 2, Vector2(0, 600), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
+	RoleOrders.apply(b)
+	check(assault.order == SimUnit.Order.MOVE,
+			"the assault advances on the fight (got order %d)" % assault.order)
+	var d0 := assault.position.distance_to(heavy.position)
+	for i in 30:
+		b.run(1.0)
+		RoleOrders.apply(b)
+		b.take_events()
+	check(assault.position.distance_to(heavy.position) < d0 - 50.0,
+			"the distance closes (from %.0f m to %.0f m)" % [d0, assault.position.distance_to(heavy.position)])
+
+
+## Finding: with nothing to shoot the assault advanced on the middle of
+## the surviving enemies, but a lone enemy beyond its 500 m engage radius
+## was still "the last one left" and drew a 3300 m chase (seed 3's draw).
+## The objective is the middle of the enemies within the engage radius;
+## with none there, the nearest armed foe: the assault walks toward the
+## fight instead of freezing in place (the seed 7 opening has every enemy
+## past 500 m and the assaults stood still forever).
+func test_objective_is_the_fight_not_a_freeze() -> void:
+	var b := battle()
+	var assault := b.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
+	var far_foe := b.add_unit(def_of("heavy", "lance"), 2, Vector2(0, 700), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
+	var objective: Variant = RoleOrders._objective(b, assault)
+	check(objective != null and (objective as Vector2).distance_to(far_foe.position) <= 1.0,
+			"with no foe in reach the objective is the nearest armed foe (got %s)" % str(objective))
+	# A disarmed foe is never the objective: nothing to fight where it stands.
+	var b2 := battle()
+	var assault2 := b2.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
+	var gunless := b2.add_unit(def_of("heavy", "lance"), 2, Vector2(0, 700), PI)
+	b2.damage_location(gunless, "torso", 1000.0)
+	spot_all(b2, 1)
+	spot_all(b2, 2)
+	check(RoleOrders._objective(b2, assault2) == null,
+			"a disarmed lone foe is no objective (got %s)" % str(RoleOrders._objective(b2, assault2)))

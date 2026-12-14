@@ -263,6 +263,9 @@ func test_models_walk_with_the_walker() -> void:
 		if d.walker != null:
 			walkers += 1
 	check(walkers > 0, "some unit walks")
+	# The fight opens at 567 m: with role orders nothing walks until the
+	# first step has spotted the enemy line and the orders take effect.
+	_play(scene, 1.0)
 	var steps := {}
 	for uid in scene.displays:
 		var d: MechDisplay = scene.displays[uid]

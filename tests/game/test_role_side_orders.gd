@@ -45,10 +45,11 @@ func test_opponent_side_uses_role_orders() -> void:
 			blind_attacks += 1
 	# Under AutoOrders all four opponents open with ATTACK on the nearest
 	# player unit; on role orders nobody attacks a target its guns cannot
-	# reach, and the scout (its gun out of range) holds still for the
-	# assault's advance to bring a fight within reach.
+	# reach. The medium (580 m beam) and heavy (820 m cannon) shoot from
+	# here; the scout (360 m missile) and the assault hold still until the
+	# fight comes within reach.
 	check_eq(attacks_out_of_reach, 0, "nobody attacks an enemy its guns cannot reach")
-	check_eq(blind_attacks, 1, "only the out-of-range scout holds still")
+	check_eq(blind_attacks, 2, "the units without a gun in reach hold still")
 	# Ten seconds of battle: the player's side keeps no orders (the human
 	# commands it) and every unit holds a basic order.
 	for i in 10:
