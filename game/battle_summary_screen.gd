@@ -157,15 +157,51 @@ func _side_panel(parent: Container, side: int, stats: Array) -> void:
 	for s in stats:
 		if int(s.side) != side:
 			continue
-		_cell(grid, "%s (%s)" % [s.name, s["class"]], HORIZONTAL_ALIGNMENT_LEFT, Color(0.94, 0.96, 0.98))
-		_number_cell(grid, int(round(float(s.dealt))))
-		_number_cell(grid, int(round(float(s.taken))))
-		_number_cell(grid, int(s.lost))
-		_number_cell(grid, int(s.kills))
+		# UX M2: the top damage dealer of the side is marked in gold, zeros
+		# are dimmed, and a destroyed row reads dimmer.
+		var row_stats: Array = stats.filter(func(o: Dictionary) -> bool:
+			return int(o.side) == side)
+		var top_dealt := 0.0
+		for o in row_stats:
+			top_dealt = maxf(top_dealt, float(o.dealt))
+		var dealt := int(round(float(s.dealt)))
+		var taken := int(round(float(s.taken)))
+		var name_colour := UiTheme.GOLD if float(s.dealt) >= top_dealt and top_dealt > 0.0 \
+			else Color(0.94, 0.96, 0.98)
+		if not s.survived:
+			name_colour = name_colour.darkened(0.35)
+		_cell(grid, "%s (%s)" % [s.name, s["class"]], HORIZONTAL_ALIGNMENT_LEFT, name_colour)
+		_number_cell(grid, dealt, s.survived)
+		_number_cell(grid, taken, s.survived)
+		_number_cell(grid, int(s.lost), s.survived)
+		_number_cell(grid, int(s.kills), s.survived)
 		if s.survived:
 			_cell(grid, "survived", HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.GREEN)
 		else:
 			_cell(grid, "destroyed", HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.RED)
+
+	# UX M2: a TOTAL row per side, so "did my light mech matter?" reads at a
+	# glance; survivors as "n/N".
+	var mine: Array = stats.filter(func(o: Dictionary) -> bool:
+		return int(o.side) == side)
+	var t_dealt := 0
+	var t_taken := 0
+	var t_lost := 0
+	var t_kills := 0
+	var t_alive := 0
+	for o in mine:
+		t_dealt += int(round(float(o.dealt)))
+		t_taken += int(round(float(o.taken)))
+		t_lost += int(o.lost)
+		t_kills += int(o.kills)
+		if o.survived:
+			t_alive += 1
+	_cell(grid, "TOTAL", HORIZONTAL_ALIGNMENT_LEFT, UiTheme.TEXT_DIM)
+	_number_cell(grid, t_dealt, true, true)
+	_number_cell(grid, t_taken, true, true)
+	_number_cell(grid, t_lost, true, true)
+	_number_cell(grid, t_kills, true, true)
+	_cell(grid, "%d/%d" % [t_alive, mine.size()], HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.TEXT_DIM)
 
 
 func _header_cell(grid: GridContainer, text: String, align: int, tooltip: String = "") -> void:
@@ -179,8 +215,16 @@ func _header_cell(grid: GridContainer, text: String, align: int, tooltip: String
 	grid.add_child(l)
 
 
-func _number_cell(grid: GridContainer, n: int) -> void:
-	_cell(grid, str(n), HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.TEXT)
+func _number_cell(grid: GridContainer, n: int, survived := true, total := false) -> void:
+	# UX M2: zeros dim, so they do not read like results; a TOTAL row is dim.
+	var colour := UiTheme.TEXT
+	if total:
+		colour = UiTheme.TEXT_DIM
+	elif n == 0:
+		colour = UiTheme.TEXT_DIM.lightened(-0.15)
+	elif not survived:
+		colour = UiTheme.TEXT_DIM
+	_cell(grid, str(n), HORIZONTAL_ALIGNMENT_RIGHT, colour)
 
 
 func _cell(grid: GridContainer, text: String, align: int, colour: Color, size: int = 14) -> void:

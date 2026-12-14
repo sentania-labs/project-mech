@@ -510,3 +510,69 @@ func test_summary_lost_column_is_explained() -> void:
 	check(explained, "PARTS LOST carries a tooltip: %s" % str(tooltips))
 	check("damage" in joined.to_lower(), "a caption says DEALT and TAKEN are damage: %s" % joined)
 	_free(screen)
+
+
+## UX M2: the summary shows numbers but not who mattered: no totals, no mark
+## for the top dealer, zeros read like any other number. TOTAL row per side,
+## gold top dealer per side, dim zeros, and destroyed rows dimmed.
+func test_summary_marks_the_top_dealer_and_totals() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var stats: Array = [
+		{"name": "Alpha", "class": "light", "side": 1, "dealt": 100.0, "taken": 50.0,
+			"lost": 1, "kills": 1, "survived": true},
+		{"name": "Beta", "class": "medium", "side": 1, "dealt": 0.0, "taken": 200.0,
+			"lost": 0, "kills": 0, "survived": false},
+		{"name": "Gamma", "class": "heavy", "side": 1, "dealt": 50.0, "taken": 0.0,
+			"lost": 0, "kills": 0, "survived": true},
+		{"name": "Delta", "class": "assault", "side": 2, "dealt": 300.0, "taken": 10.0,
+			"lost": 2, "kills": 2, "survived": true},
+	]
+	var screen := preload("res://game/battle_summary_screen.gd").new()
+	screen.result = {"winner": 1, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": stats}
+	tree.root.add_child(screen)
+	# Every label with its colour.
+	var by_text := {}
+	var all: Array = []
+	for l in screen.find_children("*", "Label", true, false):
+		all.append([l.text, l.get_theme_color("font_color"), l])
+		if not by_text.has(l.text):
+			by_text[l.text] = []
+		by_text[l.text].append(l)
+	# A TOTAL row per side, summing the side's columns.
+	var totals: Array = by_text.get("TOTAL", [])
+	check_eq(totals.size(), 2, "one TOTAL row per side")
+	# The side-one total is 150 dealt / 250 taken / 1 lost / 1 kill / 2/4.
+	var texts := []
+	for l in screen.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	check("150" in texts, "side one total dealt sums: %s" % str(texts))
+	check("250" in texts, "side one total taken sums: %s" % str(texts))
+	check("2/3" in texts, "survivors shown as a fraction: %s" % str(texts))
+	# The top dealer (Alpha, 100) is gold; the others on that side are not.
+	var alpha_row: Array = []
+	for l in by_text.get("Alpha (light)", []):
+		alpha_row.append(l)
+	check(not alpha_row.is_empty(), "Alpha listed")
+	for l in screen.find_children("*", "Label", true, false):
+		if l.text == "Alpha (light)":
+			check_eq(l.get_theme_color("font_color"), UiTheme.GOLD,
+				"the top damage dealer is gold")
+	# Zeros dim: Beta dealt 0, Gamma taken 0.
+	var zeros: Array = []
+	for l in screen.find_children("*", "Label", true, false):
+		zeros.append(l)
+	var dim_zero_found := false
+	for l in zeros:
+		if l.text == "0" and l.get_theme_color("font_color") != UiTheme.TEXT \
+				and l.get_theme_color("font_color") != UiTheme.TEXT_DIM:
+			dim_zero_found = true
+	# Any non-TEXT colour on a "0" cell counts as dimmed (TEXT_DIM is dimmer
+	# than TEXT); the point is zeros do not read as normal numbers.
+	for l in zeros:
+		if l.text == "0":
+			var c: Color = l.get_theme_color("font_color")
+			check(c != UiTheme.TEXT, "a zero cell is not full TEXT: %s" % str(c))
+			dim_zero_found = true
+	check(dim_zero_found, "zero cells are dimmed")
+	_free(screen)
