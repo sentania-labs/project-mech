@@ -132,6 +132,12 @@ func _side_panel(parent: Container, side: int, stats: Array) -> void:
 	heading.add_theme_font_size_override("font_size", 19)
 	heading.add_theme_color_override("font_color", MechDisplay.SIDE_COLOURS[side])
 	box.add_child(heading)
+	# UX M3: DEALT and TAKEN are damage points; say so.
+	var caption := Label.new()
+	caption.text = "Damage dealt / taken / locations lost"
+	caption.add_theme_font_size_override("font_size", 12)
+	caption.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	box.add_child(caption)
 
 	var grid := GridContainer.new()
 	grid.columns = 6
@@ -142,7 +148,9 @@ func _side_panel(parent: Container, side: int, stats: Array) -> void:
 	_header_cell(grid, "MECH", HORIZONTAL_ALIGNMENT_LEFT)
 	_header_cell(grid, "DEALT", HORIZONTAL_ALIGNMENT_RIGHT)
 	_header_cell(grid, "TAKEN", HORIZONTAL_ALIGNMENT_RIGHT)
-	_header_cell(grid, "LOST", HORIZONTAL_ALIGNMENT_RIGHT)
+	# UX M3: "LOST" read as "lost the mech"; it counts locations.
+	_header_cell(grid, "PARTS LOST", HORIZONTAL_ALIGNMENT_RIGHT,
+		"Locations lost (armour destroyed)")
 	_header_cell(grid, "KILLS", HORIZONTAL_ALIGNMENT_RIGHT)
 	_header_cell(grid, "STATUS", HORIZONTAL_ALIGNMENT_RIGHT)
 
@@ -160,8 +168,15 @@ func _side_panel(parent: Container, side: int, stats: Array) -> void:
 			_cell(grid, "destroyed", HORIZONTAL_ALIGNMENT_RIGHT, UiTheme.RED)
 
 
-func _header_cell(grid: GridContainer, text: String, align: int) -> void:
-	_cell(grid, text, align, UiTheme.TEXT_DIM, 12)
+func _header_cell(grid: GridContainer, text: String, align: int, tooltip: String = "") -> void:
+	var l := Label.new()
+	l.text = text
+	l.horizontal_alignment = align
+	l.add_theme_font_size_override("font_size", 12)
+	l.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+	if not tooltip.is_empty():
+		l.tooltip_text = tooltip
+	grid.add_child(l)
 
 
 func _number_cell(grid: GridContainer, n: int) -> void:

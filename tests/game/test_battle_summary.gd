@@ -483,3 +483,30 @@ func test_summary_shows_victory_or_defeat_for_the_player() -> void:
 	check("VICTORY" not in joined and "DEFEAT" not in joined, "no verdict on a draw: %s" % joined)
 	_free(draw)
 	tree.current_scene = null
+
+
+## UX M3: the "LOST" column reads as "lost the mech". It is locations lost:
+## header "PARTS LOST" with a tooltip, and a caption saying DEALT/TAKEN are
+## damage points.
+func test_summary_lost_column_is_explained() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen := preload("res://game/battle_summary_screen.gd").new()
+	screen.result = {"winner": 1, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": []}
+	tree.root.add_child(screen)
+	var texts: Array = []
+	var tooltips: Array = []
+	for l in screen.find_children("*", "Label", true, false):
+		texts.append(l.text)
+		if not l.tooltip_text.is_empty():
+			tooltips.append([l.text, l.tooltip_text])
+	var joined := "\n".join(texts)
+	check("PARTS LOST" in joined, "the column says PARTS LOST: %s" % joined)
+	check("LOST\n" not in joined.replace("PARTS LOST\n", ""), "no bare LOST column header")
+	var explained := false
+	for t in tooltips:
+		if "PARTS LOST" in t[0] and "location" in t[1].to_lower():
+			explained = true
+	check(explained, "PARTS LOST carries a tooltip: %s" % str(tooltips))
+	check("damage" in joined.to_lower(), "a caption says DEALT and TAKEN are damage: %s" % joined)
+	_free(screen)
