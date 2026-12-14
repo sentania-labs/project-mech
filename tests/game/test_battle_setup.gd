@@ -531,3 +531,22 @@ func test_setup_weapons_line_wraps_with_tooltip() -> void:
 	check(wrapped > 0, "some labels wrap their text")
 	check(with_tooltip > 0, "the weapons line carries a tooltip")
 	_free(setup)
+
+
+## UX L1/L2: the squad panels have no column headers and the speed column
+## reads as a bare number. A dim header row (MECH / MASS / SPEED) goes over
+## the rows, and the speed reads "top N m/s".
+func test_setup_squad_headers_and_stat_labels() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	var texts: Array = []
+	for l in setup.find_children("*", "Label", true, false):
+		texts.append(l.text)
+	var joined := "\n".join(texts)
+	# L2: the speed column is labelled.
+	check("top " in joined, "the speed reads 'top N m/s': %s" % joined)
+	# L1: a header row names the columns.
+	check("SPEED" in joined, "a SPEED header: %s" % joined)
+	check("MASS" in joined, "a MASS header: %s" % joined)
+	_free(setup)

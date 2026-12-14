@@ -358,6 +358,28 @@ func _squad_panel(parent: Container, side: int) -> void:
 	_squad_titles[side] = title
 	_refresh_squad_titles()
 
+	# UX L1/L2: the rows had no column headers and the speed read as a bare
+	# number. A dim header row; its right-aligned columns line up with
+	# _unit_line's stat labels.
+	var headers := HBoxContainer.new()
+	headers.add_theme_constant_override("separation", 10)
+	box.add_child(headers)
+	var mech_head := Label.new()
+	mech_head.text = "MECH"
+	mech_head.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	var mass_head := Label.new()
+	mass_head.text = "MASS"
+	mass_head.custom_minimum_size = Vector2(70, 0)
+	mass_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	var speed_head := Label.new()
+	speed_head.text = "SPEED"
+	speed_head.custom_minimum_size = Vector2(90, 0)
+	speed_head.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+	for h in [mech_head, mass_head, speed_head]:
+		h.add_theme_font_size_override("font_size", 11)
+		h.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
+		headers.add_child(h)
+
 	for cls in CLASSES:
 		var def: Dictionary = units.get("%s_0%d" % [cls, side], {})
 		if def.is_empty():
@@ -402,7 +424,9 @@ func _unit_line(def: Dictionary) -> Control:
 
 	var ton := _stat_label("%s t" % str(def.get("mass", "?")))
 	row.add_child(ton)
-	var spd := _stat_label("%s m/s" % str(def.get("top_speed", "?")))
+	# UX L2: the speed column read as a bare number; "top" says what it is.
+	var spd := _stat_label("top %s m/s" % str(def.get("top_speed", "?")))
+	spd.custom_minimum_size = Vector2(90, 0)
 	row.add_child(spd)
 	return row
 
