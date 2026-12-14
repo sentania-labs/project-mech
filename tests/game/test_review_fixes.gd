@@ -4,12 +4,19 @@ extends TestCase
 ## had, so it fails on that version.
 
 const SCENE := "res://scenes/battle.tscn"
-const VIEW := Vector2i(1152, 648)
+## The layout base: the project stretches canvas_items from 1280x720 (UX
+## H3), so the UI always lays out in base coordinates whatever the window
+## size. The camera projects into that same space, and the tests below force
+## a window size for their framing checks; the base is what everything
+## (projection, bar height, bounds) must be measured against.
+const BASE := Vector2i(1280, 720)
 
 
 func _make_scene(auto: bool, side: int = 1, seed_value: int = 7) -> Node:
 	var tree := Engine.get_main_loop() as SceneTree
-	tree.root.size = VIEW
+	# The window size only sets the letterboxed window; the UI and the
+	# camera both live in the 1280x720 base (UX H3 stretch).
+	tree.root.size = BASE
 	var scene: Node = (load(SCENE) as PackedScene).instantiate()
 	scene.autostart = false
 	scene.both_auto = auto
@@ -68,14 +75,16 @@ static func _screen(cam: Camera3D, p: Vector3):
 	return cam.unproject_position(p)
 
 
-## True if world point `p` shows in the open play area (above the command bar).
+## True if world point `p` shows in the open play area (above the command
+## bar). Measured in the stretch base (UX H3): the camera projects into the
+## 1280x720 layout, not the window size.
 static func _in_play_area(scene: Node, p: Vector3) -> bool:
 	var cam: Camera3D = scene.command_screen.camera_rig.camera
 	var s = _screen(cam, p)
 	if s == null:
 		return false
-	var bar: float = scene.command_screen.command_bar.get_current_bar_height(Vector2(VIEW))
-	return s.x >= 0.0 and s.x <= VIEW.x and s.y >= 0.0 and s.y <= VIEW.y - bar
+	var bar: float = scene.command_screen.command_bar.get_current_bar_height(Vector2(BASE))
+	return s.x >= 0.0 and s.x <= BASE.x and s.y >= 0.0 and s.y <= BASE.y - bar
 
 
 # --- Correctness 1: beam and bolt geometry -------------------------------
@@ -185,7 +194,7 @@ func test_auto_mode_command_bar_confirms_no_orders() -> void:
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_RIGHT
 	ev.pressed = true
-	ev.position = Vector2(VIEW.x * 0.5, VIEW.y * 0.3)
+	ev.position = Vector2(BASE.x * 0.5, BASE.y * 0.3)
 	screen.handle_input(ev)
 	check(screen.get_active_order_markers().is_empty(), "no order marker in auto mode")
 	check_eq(screen.command_bar._last_order_label.text, before, "order text unchanged")
