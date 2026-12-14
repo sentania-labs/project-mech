@@ -179,10 +179,14 @@ func _build_options(box: VBoxContainer) -> void:
 	seed_box.add_child(seed_row)
 	_seed_field = LineEdit.new()
 	_seed_field.name = "SeedField"
-	_seed_field.custom_minimum_size = Vector2(110, 0)
+	# UX M7: a bare dark rectangle did not read as an input. Panel style,
+	# teal on focus, the Random button's height.
+	_seed_field.custom_minimum_size = Vector2(110, 36)
 	_seed_field.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	_seed_field.max_length = 10
 	_seed_field.add_theme_font_size_override("font_size", 16)
+	_seed_field.add_theme_stylebox_override("normal", _field_style(false))
+	_seed_field.add_theme_stylebox_override("focus", _field_style(true))
 	_seed_field.text = str(seed_value)
 	# Digits only, so no input is silently rewritten (review finding 8 /
 	# UX M6): "abc", "-5" and "9223372036854775807" cannot get in. Filtered
@@ -271,6 +275,15 @@ func _field_label(text: String) -> Label:
 	l.add_theme_font_size_override("font_size", 12)
 	l.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	return l
+
+
+## UX M7: the seed field's style: the panel style, teal border on focus.
+static func _field_style(focused: bool) -> StyleBoxFlat:
+	var s := UiTheme.panel_style()
+	if focused:
+		s.border_color = UiTheme.TEAL
+		s.border_width_top = 2
+	return s
 
 
 func _add_toggle(parent: Container, text: String, side: int) -> void:

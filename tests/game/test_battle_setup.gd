@@ -443,3 +443,30 @@ func test_project_scales_from_a_720p_base() -> void:
 	check_eq(mode, "canvas_items", "canvas_items stretch mode")
 	check_eq(str(ProjectSettings.get_setting("display/window/stretch/aspect")), "keep",
 		"keep aspect: no distortion at odd window sizes")
+
+
+## UX M7: the seed field was a bare dark rectangle. Style it like a panel
+## (UiTheme.panel_style) with a teal focus border, same height as Random.
+func test_seed_field_is_styled() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	tree.root.add_child(setup)
+	var field: LineEdit = setup.find_child("SeedField", true, false)
+	check(field != null, "seed field")
+	if field == null:
+		_free(setup)
+		return
+	var normal: StyleBox = field.get_theme_stylebox("normal")
+	check(normal is StyleBoxFlat, "the field has a panel-style normal box: %s" % str(normal))
+	if normal is StyleBoxFlat:
+		check_eq(normal.bg_color, UiTheme.PANEL_BG, "the field uses the panel fill")
+	var focus: StyleBox = field.get_theme_stylebox("focus")
+	check(focus is StyleBoxFlat, "the field has a focus box")
+	if focus is StyleBoxFlat:
+		check_eq(focus.border_color, UiTheme.TEAL, "focus border is teal")
+	# Same height as the Random button.
+	var rnd: Button = setup.find_child("RandomButton", true, false)
+	check(rnd != null, "random button")
+	if rnd != null:
+		check_eq(field.custom_minimum_size.y, 36, "the field is 36 px tall like the button")
+	_free(setup)
