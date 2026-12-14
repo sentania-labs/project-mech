@@ -61,9 +61,15 @@ func _ready() -> void:
 		box.add_child(bottom_spacer)
 	_build_footer(box)
 	_buttons[0].grab_focus()
+	# UX L7: the input guard. A held Enter from the fight must not fire the
+	# focused button, so presses for 0.4 s after opening do nothing.
+	_guard_until_ms = Time.get_ticks_msec() + 400
 
 
 var _buttons: Array[Button] = []
+## Wall-clock ms until which button presses are ignored (UX L7 guard); 0
+## means no guard.
+var _guard_until_ms := 0
 
 
 func _build_header(box: VBoxContainer) -> void:
@@ -269,8 +275,10 @@ func _build_footer(box: VBoxContainer) -> void:
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
 	box.add_child(row)
 	if not joiner:
-		_add_button(row, "Play again", func() -> void: play_again.emit())
-		_add_button(row, "Same battle again", func() -> void: same_battle.emit())
+		# UX L7: name the difference; "Play again" and "Same battle again"
+		# read alike.
+		_add_button(row, "New battle (new seed)", func() -> void: play_again.emit())
+		_add_button(row, "Replay this battle (same seed)", func() -> void: same_battle.emit())
 	_add_button(row, "Back to start", func() -> void: back_to_start.emit())
 	var hint := Label.new()
 	# UX M5: the joiner has one button; the hint says what it does.
@@ -282,12 +290,23 @@ func _build_footer(box: VBoxContainer) -> void:
 	box.add_child(hint)
 
 
+## The time the screen opened; buttons ignore their actions for 0.4 s after
+## that (UX L7: the summary opens with a button focused while the player may
+## still be pressing Enter or Space from the fight).
+var _opened_ms := 0
+
+
 func _add_button(parent: Container, text: String, action: Callable) -> void:
 	var b := Button.new()
 	b.text = text
-	b.custom_minimum_size = Vector2(190, 44)
+	b.custom_minimum_size = Vector2(230, 44)
 	UiTheme.style_button(b)
-	b.pressed.connect(action)
+	# UX L7: the guard lives here, checked at press time (not at connect
+	# time), so every press path honours it: clicks, keyboard, emits.
+	b.pressed.connect(func() -> void:
+		if _guard_until_ms > 0 and Time.get_ticks_msec() < _guard_until_ms:
+			return
+		action.call())
 	parent.add_child(b)
 	_buttons.append(b)
 

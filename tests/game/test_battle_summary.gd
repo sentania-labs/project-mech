@@ -15,6 +15,15 @@ func _free(node) -> void:
 		node.free()
 
 
+## Wait out the summary's 0.4 s input guard (UX L7) so a test can press a
+## button: the guard is a wall-clock window, not a frame count.
+func _wait_out_guard() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 500:
+		await tree.process_frame
+
+
 ## Run a fixed-seed battle on the real terrain to its end with auto orders on
 ## both sides, replaying its events, so the test can compare the runner's
 ## per-unit stats with what the sim itself recorded.
@@ -197,7 +206,7 @@ func test_summary_scene_shows_the_result() -> void:
 	for heading in ["DEALT", "TAKEN", "LOST", "KILLS", "STATUS"]:
 		check(heading in joined, "column %s" % heading)
 	for b in host.find_children("*", "Button", true, false):
-		check(b.text in ["Play again", "Same battle again", "Back to start"], "button %s" % b.text)
+		check(b.text in ["New battle (new seed)", "Replay this battle (same seed)", "Back to start"], "button %s" % b.text)
 	_free(host)
 	runner.free()
 
@@ -209,6 +218,9 @@ func test_summary_buttons_swap_scenes() -> void:
 	await tree.process_frame
 	var buttons: Array = host.find_children("*", "Button", true, false)
 	check_eq(buttons.size(), 3, "three buttons")
+	# UX L7: the 0.4 s input guard swallows presses right after the summary
+	# opens; wait it out, this test drives the button, not the guard.
+	await _wait_out_guard()
 	buttons[2].pressed.emit()  # Back to start
 	await tree.process_frame
 	var current: Node = tree.current_scene
@@ -260,6 +272,8 @@ func test_lan_joiner_summary_shows_only_back_to_start() -> void:
 	var buttons: Array = host.find_children("*", "Button", true, false)
 	check_eq(buttons.size(), 1, "one button only")
 	check_eq(buttons[0].text, "Back to start", "the only button")
+	# UX L7: wait out the 0.4 s input guard before pressing.
+	await _wait_out_guard()
 	buttons[0].pressed.emit()
 	await tree.process_frame
 	check(left[0], "lan.leave() called before going back")
@@ -400,7 +414,9 @@ func test_lan_host_replay_leaves_the_game_first() -> void:
 		watcher.free()
 		runner.free()
 		return
-	buttons[0].pressed.emit()  # Play again
+	# UX L7: wait out the 0.4 s input guard before pressing.
+	await _wait_out_guard()
+	buttons[0].pressed.emit()  # New battle (new seed)
 	await tree.process_frame
 	check(left[0], "lan.leave() called before replaying")
 	check(not is_instance_valid(kept), "the kept battle scene was freed")
@@ -690,3 +706,59 @@ func test_summary_long_names_capped_and_lines_polished() -> void:
 		var r: Rect2 = panel.get_global_rect()
 		check(r.size.x <= 700.0, "the panel stays capped: %s" % str(r.size))
 	_free(screen)
+
+
+## UX L7: the summary buttons name their difference ("New battle (new seed)"
+## / "Replay this battle (same seed)"), and input is ignored for 0.4 s after
+## the screen opens so a held Enter from the fight cannot trigger a button.
+func test_summary_button_wording_and_input_guard() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var host := preload("res://game/battle_summary_host.gd").new()
+	host.result = {"winner": 1, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": []}
+	tree.root.add_child(host)
+	await tree.process_frame
+	await tree.process_frame
+	var texts: Array[String] = []
+	for b in host.find_children("*", "Button", true, false):
+		texts.append(b.text)
+	var joined := "\n".join(texts)
+	check("New battle (new seed)" in joined, "play-again wording: %s" % joined)
+	check("Replay this battle (same seed)" in joined, "replay wording: %s" % joined)
+	check("Play again" not in joined, "old wording gone: %s" % joined)
+	# The guard: a real Enter right after opening must not fire the button.
+	var screen: Control = null
+	for c in host.get_children():
+		if c is Control and c.has_signal("play_again"):
+			screen = c
+			break
+	var first: Button = null
+	for b in host.find_children("*", "Button", true, false):
+		if b.text.begins_with("New battle"):
+			first = b
+			break
+	check(first != null and screen != null, "new-battle button and screen")
+	if first == null or screen == null:
+		_free(host)
+		return
+	check(tree.root.gui_get_focus_owner() == first, "New battle holds focus")
+	# The flag lives in an array: a captured local goes stale once the host
+	# swaps scenes and frees itself mid-test.
+	var fired := [false]
+	screen.play_again.connect(func() -> void: fired[0] = true)
+	var enter := InputEventKey.new()
+	enter.keycode = KEY_ENTER
+	enter.pressed = true
+	Input.parse_input_event(enter)
+	await tree.process_frame
+	await tree.process_frame
+	check(not fired[0], "an Enter right after the summary opens is ignored")
+	# After the guard expires, input works again: press the button directly.
+	var t0 := Time.get_ticks_msec()
+	while Time.get_ticks_msec() - t0 < 600:
+		await tree.process_frame
+	first.pressed.emit()
+	await tree.process_frame
+	await tree.process_frame
+	check(fired[0], "after 0.4 s the button works again")
+	_free(host)
