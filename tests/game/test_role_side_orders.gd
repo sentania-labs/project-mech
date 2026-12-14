@@ -24,6 +24,12 @@ func _make_scene() -> Node:
 func test_opponent_side_uses_role_orders() -> void:
 	var scene := _make_scene()
 	var b: Battle = scene.runner.battle
+	# The spotting rule runs on battle steps, and the setup applies orders
+	# before the first step: nothing is spotted yet, so no side attacks.
+	# Thirty steps (one second) and the two lines see each other; that is
+	# when the role orders take effect.
+	for i in Battle.STEPS_PER_SECOND:
+		scene.runner.step_once()
 	# The nearest-enemy rule attacks the nearest unit from anywhere on the
 	# field. Role orders respect weapon reach: at 567 m on seed 7 nobody
 	# can hit the player's line, so no opponent attacks anything at the

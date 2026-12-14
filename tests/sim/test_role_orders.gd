@@ -29,6 +29,11 @@ static func weapons() -> Dictionary:
 static func battle(seed_value: int = 1) -> Battle:
 	return Battle.new(seed_value, weapons())
 
+## Mark every enemy of `side` spotted: the role orders only fight what the
+## side has seen, and these fixtures are about behaviour, not spotting.
+static func spot_all(b: Battle, side: int) -> void:
+	b.spotted[side] = b.units.filter(func(u): return u.side != side).map(func(u): return u.id)
+
 ## A unit definition of `cls` whose only weapon is `weapon_id` on the torso.
 static func def_of(cls: String, weapon_id: String) -> Dictionary:
 	var d := F.mech_def()
@@ -55,6 +60,8 @@ func test_heavy_holds_range() -> void:
 	var foe := b.add_unit(def_of("assault", "cannon"), 2, Vector2(0, -250), PI)
 	heavy.max_speed = 10.0
 	foe.max_speed = 10.0
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check_eq(heavy.order, SimUnit.Order.ATTACK, "fights an equal-speed foe instead of fleeing")
 	check_eq(b.get_unit(heavy.order_target), foe, "the foe is the target")
@@ -70,6 +77,8 @@ func test_heavy_holds_range() -> void:
 	var b2 := battle()
 	var heavy2 := b2.add_unit(_fast_heavy_def(), 1, Vector2.ZERO, 0.0)
 	var foe2 := b2.add_unit(def_of("assault", "cannon"), 2, Vector2(0, -250), PI)
+	spot_all(b2, 1)
+	spot_all(b2, 2)
 	RoleOrders.apply(b2)
 	check_eq(heavy2.order, SimUnit.Order.MOVE, "backs off a slower foe that closes too far")
 	check(absf(heavy2.order_point.distance_to(foe2.position) - 300.0) <= 5.0,
@@ -83,6 +92,8 @@ func test_heavy_stands_down_against_far_lights() -> void:
 	var b := battle()
 	var heavy := b.add_unit(heavy_def(), 1, Vector2.ZERO, 0.0)
 	var far_light := b.add_unit(light_def(), 2, Vector2(0, -700), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check_eq(heavy.order, SimUnit.Order.STOP, "does not chase a scout across the field")
 	# But a squad target the heavies' squad commits to is fought regardless
@@ -96,6 +107,8 @@ func test_light_retreats_when_crippled() -> void:
 	var scout := b.add_unit(light_def(), 1, Vector2.ZERO, 0.0)
 	var mate := b.add_unit(light_def(), 1, Vector2(0, 100), 0.0)
 	b.add_unit(def_of("assault", "cannon"), 2, Vector2(0, -400), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)  # let the scout find its orders
 	b.damage_location(scout, "leg_left", 100.0)  # leg destroyed: crippled
 	RoleOrders.apply(b)
@@ -128,6 +141,8 @@ func test_focus_fire_picks_shared_target() -> void:
 	var closer := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(60, 0), 0.0)
 	check(closer.position.distance_to(medium.position) < shared.position.distance_to(medium.position),
 			"the closer enemy really is closer")
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check_eq(medium.order, SimUnit.Order.ATTACK, "attacks")
 	check_eq(b.get_unit(medium.order_target), shared,
@@ -142,6 +157,8 @@ func test_roles_issue_only_basic_orders() -> void:
 	var heavy := b.add_unit(heavy_def(), 1, Vector2(-40, 40), 0.0)
 	var assault := b.add_unit(def_of("assault", "cannon"), 1, Vector2(0, 80), 0.0)
 	b.add_unit(def_of("assault", "cannon"), 2, Vector2(0, -400), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	for i in 20:
 		RoleOrders.apply(b)
 		for u in [light, medium, heavy, assault]:

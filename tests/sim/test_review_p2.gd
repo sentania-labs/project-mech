@@ -15,6 +15,11 @@ static func weapons() -> Dictionary:
 static func battle(seed_value: int = 1) -> Battle:
 	return Battle.new(seed_value, weapons())
 
+## Mark every enemy of `side` spotted: the role orders only fight what the
+## side has seen, and these fixtures are about behaviour, not spotting.
+static func spot_all(b: Battle, side: int) -> void:
+	b.spotted[side] = b.units.filter(func(u): return u.side != side).map(func(u): return u.id)
+
 
 ## A unit definition of `cls` whose only weapon is `weapon_id` at `loc`.
 static func def_of(cls: String, weapon_id: String, loc: String = "torso") -> Dictionary:
@@ -30,6 +35,8 @@ func test_scout_fights_a_close_heavy() -> void:
 	var b := battle()
 	var scout := b.add_unit(def_of("light", "scout_gun"), 1, Vector2(0, 100), PI)
 	var heavy := b.add_unit(def_of("heavy", "lance"), 2, Vector2.ZERO, 0.0)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check(scout.order == SimUnit.Order.ATTACK and scout.order_target == heavy.id,
 			"a healthy scout 100 m from a lone heavy attacks it (got order %d target %d)"
@@ -50,6 +57,8 @@ func test_scout_with_bare_armour_withdraws() -> void:
 	var heavy := b.add_unit(def_of("heavy", "lance"), 2, Vector2.ZERO, 0.0)
 	for loc in scout.armour.keys():
 		scout.armour[loc] = 0.0
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check(scout.order != SimUnit.Order.ATTACK or scout.order_target == -1,
 			"a scout with no armour left does not stand and trade (got order %d)" % scout.order)
@@ -68,6 +77,8 @@ func test_scout_commits_and_fires() -> void:
 	var flips := 0
 	var last := scout.order
 	var fired := 0
+	spot_all(b, 1)
+	spot_all(b, 2)
 	for i in 20:
 		b.run(1.0)
 		RoleOrders.apply(b)
@@ -89,6 +100,8 @@ func test_heavy_edges_toward_a_distant_foe() -> void:
 	var b := battle()
 	var heavy := b.add_unit(def_of("heavy", "lance"), 1, Vector2.ZERO, 0.0)
 	var medium := b.add_unit(def_of("medium", "mid_gun"), 2, Vector2(0, 600), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check(heavy.order == SimUnit.Order.MOVE or heavy.order == SimUnit.Order.ATTACK,
 			"a heavy with a foe inside its give-up reach does not stand in STOP (got order %d)" % heavy.order)
@@ -114,6 +127,8 @@ func test_no_role_overheats_with_a_hot_gun() -> void:
 		var u := b.add_unit(def_of(cls, "hot_gun"), 1, Vector2.ZERO, 0.0)
 		var foe := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 200), PI)
 		var shutdowns := 0
+		spot_all(b, 1)
+		spot_all(b, 2)
 		for i in 60:
 			b.run(1.0)
 			RoleOrders.apply(b)
@@ -131,6 +146,8 @@ func test_assault_does_not_chase_a_lone_light_across_the_field() -> void:
 	var b := battle()
 	var assault := b.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
 	var light := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 600), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check(not (assault.order == SimUnit.Order.ATTACK and assault.order_target == light.id),
 			"the assault does not attack a light 600 m off")
@@ -158,6 +175,8 @@ func test_medium_joins_a_single_commitment() -> void:
 	var foe := b.add_unit(def_of("assault", "lance"), 2, Vector2(0, 350), PI)
 	var light := b.add_unit(def_of("light", "scout_gun"), 2, Vector2(0, 260), PI)  # 60 m from the medium, nearer than the foe
 	b.order_attack(ally, foe)  # one ally commits to the assault
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	var tgt: SimUnit = b.get_unit(medium.order_target) if medium.order == SimUnit.Order.ATTACK else null
 	check(medium.order == SimUnit.Order.ATTACK and tgt == foe,
@@ -172,6 +191,8 @@ func test_heavy_does_not_chase_beyond_the_give_up_reach() -> void:
 	var b := battle()
 	var heavy := b.add_unit(def_of("heavy", "lance"), 1, Vector2.ZERO, 0.0)
 	var foe := b.add_unit(def_of("medium", "mid_gun"), 2, Vector2(0, 700), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	if heavy.order == SimUnit.Order.MOVE:
 		check(heavy.position.distance_to(heavy.order_point) <= 700.0,
@@ -198,6 +219,8 @@ func test_assault_fights_a_target_within_range() -> void:
 	var b := battle()
 	var assault := b.add_unit(def_of("assault", "lance"), 1, Vector2.ZERO, 0.0)
 	var foe := b.add_unit(def_of("assault", "lance"), 2, Vector2(0, 200), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	check(assault.order == SimUnit.Order.ATTACK and assault.order_target == foe.id,
 			"the assault attacks a foe within weapon range (got order %d)" % assault.order)
@@ -224,6 +247,8 @@ func test_mutually_disarmed_stalemate_is_a_draw() -> void:
 	# the seed 3 end reached: both alive, both unable to fire, no shots.
 	h1.weapon_state._reloads[0] = 1000.0
 	h2.weapon_state._reloads[0] = 1000.0
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b2)
 	var r := _run_to_stalemate(b2)
 	check(r.winner == 0, "a fight neither side can continue is a draw (got %d: %s)" % [r.winner, r.reason])
@@ -276,8 +301,47 @@ func test_heavy_at_its_stand_off_fights() -> void:
 	# Put the heavy exactly at its stand-off distance from the foe.
 	heavy.position = Vector2(0, 0)
 	foe.position = Vector2(0, 300)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	if heavy.order == SimUnit.Order.MOVE:
 		check(heavy.position.distance_to(heavy.order_point) > Battle.ARRIVE_RADIUS,
 				"a move goal is not already reached (goal %s at %s)" % [str(heavy.order_point), str(heavy.position)])
 
+
+
+## A round hill, as in test_los.gd: blocks line of sight at its middle.
+class HillGround extends Ground:
+	var x := 0.0
+	var z := 0.0
+	var height := 20.0
+	var radius := 30.0
+	func height_at(px: float, pz: float) -> float:
+		var d := Vector2(px - x, pz - z).length()
+		return height * clampf(1.0 - d / radius, 0.0, 1.0)
+
+
+## Finding: main's spotting rule says a side only fights enemies it has
+## spotted. RoleOrders still targeted and advanced on every enemy of the
+## other side, spotted or not: the heavy attacked and advanced on a foe
+## hidden behind a hill. The role orders see exactly what the side sees.
+func test_role_orders_only_fight_spotted_enemies() -> void:
+	var g := HillGround.new()
+	g.x = 0.0
+	g.z = 0.0
+	g.height = 30.0
+	g.radius = 120.0
+	var b := Battle.new(1, weapons(), g)
+	var heavy := b.add_unit(def_of("heavy", "lance"), 1, Vector2(0, -150), 0.0)
+	var foe := b.add_unit(def_of("medium", "mid_gun"), 2, Vector2(0, 150), PI)
+	check(not b.is_spotted(1, foe), "the hidden foe is not spotted to start")
+	RoleOrders.apply(b)
+	check(not (heavy.order == SimUnit.Order.ATTACK and heavy.order_target == foe.id),
+			"the heavy does not attack an unspotted enemy (got order %d)" % heavy.order)
+	check(not (heavy.order == SimUnit.Order.MOVE and heavy.order_point.distance_squared_to(foe.position) <= 1.0),
+			"the heavy does not advance on an unspotted enemy")
+	# Once the side has seen the enemy, it fights it.
+	b.spotted[1] = [foe.id]
+	RoleOrders.apply(b)
+	check(heavy.order == SimUnit.Order.ATTACK and heavy.order_target == foe.id,
+			"the heavy attacks once the enemy is spotted (got order %d)" % heavy.order)

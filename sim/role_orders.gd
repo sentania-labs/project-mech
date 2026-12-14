@@ -669,11 +669,14 @@ static func _heat_holding(u: SimUnit) -> bool:
 	return any_ready and u.heat() + salvo_heat > HEAT_HOLD_FRACTION * u.heat_capacity()
 
 
-## Enemies of `u`, closest first.
+## Enemies of `u` its side has spotted, closest first: the role orders
+## fight what the side has seen, as AutoOrders and the display do. A
+## hidden enemy is never a target, never an objective, and never drags
+## the scout's probe.
 static func enemies(b: Battle, u: SimUnit) -> Array[SimUnit]:
 	var out: Array[SimUnit] = []
 	for e in b.units:
-		if not e.destroyed and e.side != u.side:
+		if not e.destroyed and e.side != u.side and b.is_spotted(u.side, e):
 			out.append(e)
 	out.sort_custom(func(a: SimUnit, c: SimUnit) -> bool:
 		return u.position.distance_squared_to(a.position) < u.position.distance_squared_to(c.position))
