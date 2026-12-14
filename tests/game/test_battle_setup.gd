@@ -470,3 +470,46 @@ func test_seed_field_is_styled() -> void:
 	if rnd != null:
 		check_eq(field.custom_minimum_size.y, 36, "the field is 36 px tall like the button")
 	_free(setup)
+
+
+## UX M8: the hint is ambiguous and the side toggles are separate focus
+## stops. The hint names what Enter does where it matters, and Left/Right
+## moves between the two side toggles.
+func test_setup_keyboard_hint_and_arrow_between_toggles() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var setup: Node = (load(SETUP_SCENE) as PackedScene).instantiate()
+	setup.player_side = 1
+	tree.root.add_child(setup)
+	await tree.process_frame
+	await tree.process_frame
+	var labels: Array = []
+	for l in setup.find_children("*", "Label", true, false):
+		labels.append(l.text)
+	var joined := "\n".join(labels)
+	# The hint is explicit about Enter from the seed field.
+	check("seed field" in joined.to_lower(), "the hint mentions the seed field: %s" % joined)
+	check("Enter" in joined, "the hint mentions Enter: %s" % joined)
+	# Left/Right between the toggles: a real key event on the focused toggle.
+	var side1: Button = setup.find_child("Side1Button", true, false)
+	var side2: Button = setup.find_child("Side2Button", true, false)
+	check(side1 != null and side2 != null, "toggles")
+	if side1 == null or side2 == null:
+		_free(setup)
+		return
+	side1.grab_focus()
+	await tree.process_frame
+	var right := InputEventKey.new()
+	right.keycode = KEY_RIGHT
+	right.pressed = true
+	Input.parse_input_event(right)
+	await tree.process_frame
+	check(side2.button_pressed, "Right on side one chooses side two")
+	check(tree.root.gui_get_focus_owner() == side2, "focus moved to side two")
+	var left := InputEventKey.new()
+	left.keycode = KEY_LEFT
+	left.pressed = true
+	Input.parse_input_event(left)
+	await tree.process_frame
+	check(side1.button_pressed, "Left on side two chooses side one")
+	check(tree.root.gui_get_focus_owner() == side1, "focus moved back to side one")
+	_free(setup)

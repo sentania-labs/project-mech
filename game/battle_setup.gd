@@ -92,7 +92,8 @@ func _build_header(box: VBoxContainer) -> void:
 	spacer.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(spacer)
 	var hint := Label.new()
-	hint.text = "Tab: next   Enter: choose   Esc: back"
+	# UX M8: name what Enter does where it matters.
+	hint.text = "Tab: next   Enter: choose (in the seed field: start)   Esc: back"
 	hint.add_theme_font_size_override("font_size", 13)
 	hint.add_theme_color_override("font_color", UiTheme.TEXT_DIM)
 	hint.size_flags_vertical = Control.SIZE_SHRINK_END
@@ -304,17 +305,28 @@ func _add_toggle(parent: Container, text: String, side: int) -> void:
 			_refresh_squad_borders())
 	# Enter on a focused toggle chooses that side; it must not fall through
 	# to the unhandled-key fallback, which confirms the setup (review
-	# finding 7: Enter on the side-two toggle started the battle).
+	# finding 7: Enter on the side-two toggle started the battle). Left and
+	# Right move between the two toggles (UX M8: they were separate focus
+	# stops and arrows did nothing).
 	b.gui_input.connect(func(event: InputEvent) -> void:
 		var k := event as InputEventKey
-		if k != null and k.pressed and not k.echo \
-				and (k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER):
+		if k == null or not k.pressed or k.echo:
+			return
+		if k.keycode == KEY_ENTER or k.keycode == KEY_KP_ENTER:
 			# The base class fires "action_press" on Enter (toggle_mode
 			# buttons only), which neither toggles nor presses: choose
 			# the side directly (same path as a click).
 			b.button_pressed = true
 			b.pressed.emit()
-			accept_event())
+			accept_event()
+		elif k.keycode == KEY_LEFT or k.keycode == KEY_RIGHT:
+			var i := _side_buttons.find(b)
+			if i >= 0 and _side_buttons.size() > 1:
+				var j := (i + 1) % _side_buttons.size() if k.keycode == KEY_RIGHT \
+					else (i - 1 + _side_buttons.size()) % _side_buttons.size()
+				_side_buttons[j].button_pressed = true
+				_side_buttons[j].grab_focus()
+				accept_event())
 	parent.add_child(b)
 	_side_buttons.append(b)
 
