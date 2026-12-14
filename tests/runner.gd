@@ -52,6 +52,12 @@ func _run_all() -> void:
 			var name := "%s::%s" % [path.trim_prefix("res://"), m]
 			_logger.errors.clear()
 			_done = false
+			var before_children := root.get_children()
+			var before_scene: Node = current_scene
+			var before_paused := paused
+			var before_time_scale := Engine.time_scale
+			var before_size := root.get_window().size if root.get_window() != null else Vector2i.ZERO
+			var before_scale := root.get_window().content_scale_factor if root.get_window() != null else 1.0
 			_invoke(t, m)
 			var start := Time.get_ticks_msec()
 			while not _done and (Time.get_ticks_msec() - start) < TIMEOUT_SEC * 1000.0:
@@ -70,12 +76,65 @@ func _run_all() -> void:
 				print("FAIL  " + name)
 				for e in errs:
 					print("      " + str(e))
+			await _reset_after_test(before_children, before_scene, before_paused, before_time_scale, before_size, before_scale)
 	print("\n%d passed, %d failed" % [passed, failed])
 	quit(1 if failed > 0 or passed == 0 else 0)
 
 func _invoke(t, m: String) -> void:
 	await t.call(m)
 	_done = true
+
+
+## After each test: free nodes the test added to the root, restore the scene,
+## pause, time scale and window size, and reset Input. Then wait two frames so
+## the frees and input take effect before the next test starts.
+func _reset_after_test(
+	before_children: Array[Node],
+	before_scene: Node,
+	before_paused: bool,
+	before_time_scale: float,
+	before_size: Vector2i,
+	before_scale: float
+) -> void:
+	# Free any new root children the test left behind.
+	for c in root.get_children():
+		if c not in before_children and is_instance_valid(c):
+			root.remove_child(c)
+			c.free()
+	# Restore current_scene.
+	current_scene = before_scene
+	# Restore paused and time scale.
+	paused = before_paused
+	Engine.time_scale = before_time_scale
+	# Restore window size and content scale.
+	var win := root.get_window()
+	if win != null:
+		win.size = before_size
+		win.content_scale_factor = before_scale
+	# Reset Input: flush buffered events, release all held actions, and send
+	# one mouse motion to the centre so no stale pointer sits at a screen edge.
+	Input.flush_buffered_events()
+	for action in InputMap.get_actions():
+		Input.action_release(action)
+	# Release the keys the camera tests use: the runner cannot enumerate raw
+	# key state, but a test that pressed one and never released it would
+	# leave the key held for the rest of the process (panning every later
+	# rig). Send a release for the common movement and speed keys.
+	for code in [KEY_W, KEY_A, KEY_S, KEY_D, KEY_Q, KEY_E,
+			KEY_UP, KEY_DOWN, KEY_LEFT, KEY_RIGHT,
+			KEY_X, KEY_SPACE, KEY_KP_ADD, KEY_KP_SUBTRACT]:
+		var rel := InputEventKey.new()
+		rel.keycode = code
+		rel.pressed = false
+		Input.parse_input_event(rel)
+	var centre := Vector2(root.get_visible_rect().size.x * 0.5, root.get_visible_rect().size.y * 0.5)
+	var ev := InputEventMouseMotion.new()
+	ev.position = centre
+	ev.global_position = centre
+	Input.parse_input_event(ev)
+	# Two frames for the frees and input to take effect.
+	await process_frame
+	await process_frame
 
 func _find(dir_path: String, out: Array[String]) -> void:
 	var dir := DirAccess.open(dir_path)
