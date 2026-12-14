@@ -24,7 +24,10 @@ var joiner := false
 
 
 func _ready() -> void:
-	set_anchors_preset(Control.PRESET_FULL_RECT)
+	# UX M4: the anchors and offsets must be set together; _ready runs before
+	# the node enters the tree, and set_anchors_preset alone left the offsets
+	# stale (a 0x0 screen).
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var bg := ColorRect.new()
 	bg.color = UiTheme.BG
 	bg.set_anchors_preset(Control.PRESET_FULL_RECT)
@@ -39,6 +42,9 @@ func _ready() -> void:
 	add_child(margin)
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 14)
+	# UX M4: the column fills the margin so the tables (the expanding region)
+	# centre the content instead of leaving a hole between title and buttons.
+	box.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	margin.add_child(box)
 
 	_build_header(box)

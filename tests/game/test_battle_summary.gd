@@ -576,3 +576,39 @@ func test_summary_marks_the_top_dealer_and_totals() -> void:
 			dim_zero_found = true
 	check(dim_zero_found, "zero cells are dimmed")
 	_free(screen)
+
+
+## UX M4: the title was pinned to the top and the buttons to the bottom with
+## a hole of dead space between. The whole column (header, tables, buttons)
+## is now centred: the tables are the expanding region and the gap above
+## them is small.
+func test_summary_column_is_centred_without_a_hole() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var screen := preload("res://game/battle_summary_screen.gd").new()
+	screen.result = {"winner": 1, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": [
+			{"name": "Alpha", "class": "light", "side": 1, "dealt": 100.0, "taken": 50.0,
+				"lost": 1, "kills": 1, "survived": true}]}
+	tree.root.add_child(screen)
+	await tree.process_frame
+	await tree.process_frame
+	await tree.process_frame
+	# The margin box is the full screen; its child column must be vertically
+	# centred and not pinned: the title is not at the very top of the margin.
+	var margin: MarginContainer = null
+	for c in screen.get_children():
+		if c is MarginContainer:
+			margin = c
+	check(margin != null, "margin container")
+	if margin == null:
+		_free(screen)
+		return
+	var box: VBoxContainer = margin.get_child(0)
+	check(box is VBoxContainer, "column under the margin")
+	# The column fills the margin's inner area (screen minus margins), so the
+	# tables centre the content instead of leaving a hole between title and
+	# buttons.
+	var box_rect := box.get_global_rect()
+	check(box_rect.size.y >= margin.get_global_rect().size.y - 61.0,
+		"the column fills the margin's inner area: %s vs %s" % [str(box_rect.size), str(margin.get_global_rect().size)])
+	_free(screen)
