@@ -498,6 +498,7 @@ func _show_summary(result: Dictionary) -> void:
 	summary.lan = lan
 	# The joiner's replica never steps, so it has no per-unit numbers: the
 	# summary shows the winner and battle length only, with one button.
+	# (Its setup is the stand-in's, player_side 1: no verdict for it.)
 	summary.joiner = lan != null and runner is ReplicaRunner
 	var tree := get_tree()
 	tree.root.add_child(summary)
