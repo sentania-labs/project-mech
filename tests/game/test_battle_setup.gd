@@ -434,3 +434,12 @@ func test_selected_side_has_a_persistent_style() -> void:
 	side2.focus_mode = Control.FOCUS_NONE
 	check(side1.button_pressed, "side one stays chosen")
 	_free(setup)
+
+
+## UX H3: the screens must scale instead of stretching the 720p layout wide:
+## canvas_items stretch mode with a 1280x720 base.
+func test_project_scales_from_a_720p_base() -> void:
+	var mode: String = str(ProjectSettings.get_setting("display/window/stretch/mode"))
+	check_eq(mode, "canvas_items", "canvas_items stretch mode")
+	check_eq(str(ProjectSettings.get_setting("display/window/stretch/aspect")), "keep",
+		"keep aspect: no distortion at odd window sizes")

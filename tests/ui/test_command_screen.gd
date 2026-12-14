@@ -611,7 +611,11 @@ func test_unassigned_card_resets_previous_paper_doll_damage() -> void:
 	_teardown_node(screen)
 
 
-## UX layout, >=12px font floor, resolution scaling, and distinct order marker checks.
+## UX layout, font floor, and distinct order marker checks. With the canvas
+## items stretch (UX H3) the UI always lays out in the 1280x720 base: a
+## bigger window scales the same layout up, it does not re-flow, so the
+## typography floor is checked once, in base coordinates, and the loop only
+## proves the panels fit and stay distinct at each window size.
 func test_demo_scene_loads_scales_typography_and_fits_720p_and_1080p() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var packed := load(DEMO_SCENE) as PackedScene
@@ -632,7 +636,9 @@ func test_demo_scene_loads_scales_typography_and_fits_720p_and_1080p() -> void:
 		check_eq(bar.cards.size(), 4, "command bar has 4 squad cards at %s" % str(res))
 		check_eq(bar.map_label.text, "map", "minimap placeholder is labelled 'map'")
 
-		var min_expected_px := 18 if res.y >= 1080 else 12
+		# The layout base is 1280x720 whatever the window size (UX H3):
+		# fonts are authored for it and scaled with everything else.
+		var min_expected_px := 12
 		var controls: Array[Node] = [demo.command_screen.hud_root]
 		while not controls.is_empty():
 			var node: Node = controls.pop_back()
