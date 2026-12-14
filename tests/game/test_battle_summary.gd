@@ -173,6 +173,7 @@ func test_only_the_lethal_shooter_gets_the_kill() -> void:
 		check_eq(kills.get(int(a.id), 0), 0, "the non-lethal shooter gets no kill")
 		check(kills.get(int(c.id), 0) >= 1, "the lethal shooter gets the kill")
 		fresh.free()
+		runner.free()
 		return
 	# Natural case: the victim died under fire; exactly one shooter is
 	# credited, and it is the one whose last live hit preceded the death.
@@ -463,6 +464,7 @@ func test_summary_shows_victory_or_defeat_for_the_player() -> void:
 	check("DEFEAT" in joined, "the losing player sees DEFEAT: %s" % joined)
 	check("Side two wins" in joined, "the winner line keeps sentence case: %s" % joined)
 	check("SIDE TWO wins" not in joined, "no mixed-caps winner line: %s" % joined)
+	_free(won.setup)  # never in the tree: free it directly
 	_free(won)
 
 	# The winner's view.
@@ -475,6 +477,7 @@ func test_summary_shows_victory_or_defeat_for_the_player() -> void:
 	tree.root.add_child(won_screen)
 	joined = joined_of.call(won_screen)
 	check("VICTORY" in joined, "the winning player sees VICTORY: %s" % joined)
+	_free(s2)
 	_free(won_screen)
 
 	# An automatic watch (both sides auto) has no player: no verdict line.
@@ -488,6 +491,7 @@ func test_summary_shows_victory_or_defeat_for_the_player() -> void:
 	joined = joined_of.call(watch)
 	check("VICTORY" not in joined and "DEFEAT" not in joined, "an auto watch has no verdict: %s" % joined)
 	check("Side two wins" in joined, "the auto watch still names the winner: %s" % joined)
+	_free(s3)
 	_free(watch)
 
 	# A draw stays a draw.
@@ -501,6 +505,7 @@ func test_summary_shows_victory_or_defeat_for_the_player() -> void:
 	joined = joined_of.call(draw)
 	check("DRAW" in joined, "the draw still says DRAW: %s" % joined)
 	check("VICTORY" not in joined and "DEFEAT" not in joined, "no verdict on a draw: %s" % joined)
+	_free(s4)
 	_free(draw)
 	tree.current_scene = null
 

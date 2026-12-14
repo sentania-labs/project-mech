@@ -486,6 +486,9 @@ func _show_summary(result: Dictionary) -> void:
 		# summary host owns it (it may duplicate it again for the next battle
 		# and free it), this battle must not.
 		_setup_handed_to_summary = true
+		# The duplicate never entered the tree, so the summary host frees it
+		# directly when it goes.
+		summary.frees_setup = frees_battle_setup
 	if summary.setup == null:
 		summary.setup = BattleSetup.new()
 		summary.setup.player_side = player_side
