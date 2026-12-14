@@ -16,6 +16,11 @@ static func weapons() -> Dictionary:
 static func battle(seed_value: int = 1) -> Battle:
 	return Battle.new(seed_value, weapons())
 
+## Mark every enemy of `side` spotted: the role orders only fight what the
+## side has seen, and these fixtures are about the stalls, not spotting.
+static func spot_all(b: Battle, side: int) -> void:
+	b.spotted[side] = b.units.filter(func(u): return u.side != side).map(func(u): return u.id)
+
 
 ## A unit definition of `cls` whose only weapon is `weapon_id` at `loc`.
 static func def_of(cls: String, weapon_id: String, loc: String = "torso") -> Dictionary:
@@ -40,6 +45,8 @@ func test_assault_does_not_stall_against_a_disarmed_light() -> void:
 	var shots_at_disarmed := 0
 	var received := 0.0
 	var chased := false
+	spot_all(b, 1)
+	spot_all(b, 2)
 	for i in 20:
 		b.run(1.0)
 		RoleOrders.apply(b)
@@ -73,6 +80,8 @@ func test_light_does_not_attack_inside_its_minimum_range() -> void:
 	var scout := b.add_unit(def_of("light", "min_gun", "torso"), 1, Vector2.ZERO, 0.0)
 	var near_foe := b.add_unit(def_of("light", "min_gun", "torso"), 2, Vector2(20.0, 0.0), PI)
 	var far_foe := b.add_unit(def_of("light", "min_gun", "torso"), 2, Vector2(0.0, -150.0), PI)
+	spot_all(b, 1)
+	spot_all(b, 2)
 	RoleOrders.apply(b)
 	var t: SimUnit = b.get_unit(scout.order_target) if scout.order == SimUnit.Order.ATTACK else null
 	if t != null:
