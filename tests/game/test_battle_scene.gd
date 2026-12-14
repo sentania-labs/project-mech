@@ -84,6 +84,9 @@ func test_side_two_option() -> void:
 
 func test_move_order_from_sink_moves_unit() -> void:
 	var scene := _make_scene()
+	# The sink is under test, not the opponent: with the computer opponent
+	# firing, an opening hit can take the unit's leg and leave it crawling.
+	scene.runner.auto_sides = [] as Array[int]
 	var uid: int = scene.view.get_squad_ids()[0]
 	var u: SimUnit = scene.runner.battle.get_unit(uid)
 	var start := u.position
@@ -263,9 +266,6 @@ func test_models_walk_with_the_walker() -> void:
 		if d.walker != null:
 			walkers += 1
 	check(walkers > 0, "some unit walks")
-	# The fight opens at 567 m: with role orders nothing walks until the
-	# first step has spotted the enemy line and the orders take effect.
-	_play(scene, 1.0)
 	var steps := {}
 	for uid in scene.displays:
 		var d: MechDisplay = scene.displays[uid]

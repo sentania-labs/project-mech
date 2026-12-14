@@ -3,8 +3,8 @@ extends Node
 ## Owns the Battle and steps it at Battle.STEPS_PER_SECOND from frame time.
 ## Keeps each unit's pose from before the last step so display code can
 ## smooth between steps (display_xz, display_heading). Sides listed in
-## `auto_sides` are driven by AutoOrders once a second. Emits every step's
-## events and, once, the result.
+## `auto_sides` are driven by RoleOrders (through SideOrders) once a second.
+## Emits every step's events and, once, the result.
 
 signal stepped(events: Array[Dictionary])
 signal finished(result: Dictionary)

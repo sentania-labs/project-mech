@@ -1,14 +1,15 @@
 extends TestCase
-## Finding 1 (REVIEW.md): the playable battle must drive its automatic side
-## with RoleOrders, not the nearest-enemy AutoOrders rule. Reproduction from
-## the review: in the normal battle scene at seed 7, all four opponents
-## opened with ATTACK on the nearest player unit and kept those targets
-## through 10 s.
+## Finding 1 (REVIEW.md): the computer opponent of a real single-player
+## battle runs RoleOrders, for its own side only. Proof: the battle scene's
+## opponent moves exactly as a battle driven by RoleOrders.apply(b, 2) at the
+## same cadence, on the same ground and seed, and differs from the old
+## nearest-enemy rule; the player's side is never ordered.
 
 const SCENE := "res://scenes/battle.tscn"
+const SECONDS := 40
 
 
-func _make_scene() -> Node:
+func test_single_player_opponent_is_role_orders() -> void:
 	var tree := Engine.get_main_loop() as SceneTree
 	var scene: Node = (load(SCENE) as PackedScene).instantiate()
 	scene.autostart = false
@@ -17,68 +18,51 @@ func _make_scene() -> Node:
 	scene.seed_value = 7
 	tree.root.add_child(scene)
 	scene.start()
-	scene.runner.running = false
-	return scene
-
-
-func test_opponent_side_uses_role_orders() -> void:
-	var scene := _make_scene()
-	var b: Battle = scene.runner.battle
-	# The spotting rule runs on battle steps, and the setup applies orders
-	# before the first step: nothing is spotted yet, so no side attacks.
-	# Thirty steps (one second) and the two lines see each other; that is
-	# when the role orders take effect.
-	for i in Battle.STEPS_PER_SECOND:
-		scene.runner.step_once()
-	# The nearest-enemy rule attacks the nearest unit from anywhere on the
-	# field. Role orders respect weapon reach: at 567 m on seed 7 nobody
-	# can hit the player's line, so no opponent attacks anything at the
-	# opening.
-	var attacks_out_of_reach := 0
-	var blind_attacks := 0
-	for u in b.units:
-		if u.destroyed or u.side != 2:
-			continue
-		if u.order == SimUnit.Order.ATTACK and not RoleOrders._in_weapon_range(u, b.get_unit(u.order_target)):
-			attacks_out_of_reach += 1
-		if u.order == SimUnit.Order.STOP:
-			blind_attacks += 1
-	# Under AutoOrders all four opponents open with ATTACK on the nearest
-	# player unit; on role orders nobody attacks a target its guns cannot
-	# reach. The medium (580 m beam) and heavy (820 m cannon) shoot from
-	# here; the scout (360 m missile) and the assault hold still until the
-	# fight comes within reach.
-	check_eq(attacks_out_of_reach, 0, "nobody attacks an enemy its guns cannot reach")
-	check_eq(blind_attacks, 2, "the units without a gun in reach hold still")
-	# Ten seconds of battle: the player's side keeps no orders (the human
-	# commands it) and every unit holds a basic order.
-	for i in 10:
-		scene.runner.step_once()
-	for u in b.units:
-		check(u.order in [SimUnit.Order.STOP, SimUnit.Order.MOVE, SimUnit.Order.ATTACK],
-				"every unit holds a basic order after 10 s")
-	for u in b.units:
-		if not u.destroyed and u.side == 1:
-			check_eq(u.order, SimUnit.Order.STOP, "the player's side is left alone")
+	var runner: BattleRunner = scene.runner
+	runner.running = false
+	check_eq(runner.auto_sides, [2] as Array[int], "the computer drives side two only")
+	var game: Battle = runner.battle
+	# The same battle by hand: same seed, ground and deployment, RoleOrders
+	# for side two once a second, as BattleRunner documents.
+	var data := preload("res://data/loader.gd").load_all()
+	var role := Battle.new(7, data.weapons, runner.ground)
+	Deployment.deploy(role, data.units)
+	RoleOrders.apply(role, 2)
+	# And with the old rule, to show the difference is visible here.
+	var old := Battle.new(7, data.weapons, runner.ground)
+	Deployment.deploy(old, data.units)
+	var same := true
+	var differs_from_old := false
+	for s in SECONDS:
+		for i in Battle.STEPS_PER_SECOND:
+			runner.step_once()
+			role.step()
+			old.step()
+			if role.step_count % Battle.STEPS_PER_SECOND == 0:
+				RoleOrders.apply(role, 2)
+				_nearest_enemy_orders(old, 2)
+		for k in game.units.size():
+			var g := game.units[k]
+			var r := role.units[k]
+			if g.order != r.order or g.order_target != r.order_target \
+					or g.position.distance_to(r.position) > 1e-6:
+				same = false
+			if g.side == 2 and g.position.distance_to(old.units[k].position) > 1.0:
+				differs_from_old = true
+			if g.side == 1:
+				check_eq(g.order, SimUnit.Order.STOP, "the player's side gets no orders")
+	check(same, "the opponent's orders and moves match RoleOrders step for step")
+	check(differs_from_old, "and differ from the nearest-enemy rule")
 	scene.get_parent().remove_child(scene)
 	scene.free()
 
 
-func _some_opening_attack(b: Battle) -> bool:
+## The rule the playable opponent used before: attack the nearest spotted
+## enemy (sim/auto_orders.gd), one side only.
+static func _nearest_enemy_orders(b: Battle, side: int) -> void:
 	for u in b.units:
-		if not u.destroyed and u.side == 2 and u.order == SimUnit.Order.ATTACK:
-			return true
-	return false
-
-
-func _nearest_to(b: Battle, u: SimUnit) -> SimUnit:
-	var best: SimUnit = null
-	var best_d := INF
-	for e in b.units:
-		if e.destroyed or e.side == u.side:
+		if u.destroyed or u.side != side:
 			continue
-		var d := u.position.distance_squared_to(e.position)
-		if d < best_d:
-			best_d = d
-			best = e
-	return best
+		var e := AutoOrders.nearest_enemy(b, u)
+		if e != null and (u.order != SimUnit.Order.ATTACK or u.order_target != e.id):
+			b.order_attack(u, e)
