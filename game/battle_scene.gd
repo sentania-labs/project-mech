@@ -38,6 +38,13 @@ const SUMMARY_SCENE := "res://scenes/battle_summary.tscn"
 ## The setup this battle was started with (player side and mode), handed to
 ## the after-battle summary so "play again" keeps the same setup.
 var battle_setup: BattleSetup
+## True when `battle_setup` is a duplicate the summary allocated and never
+## added to the tree: free it directly when this battle goes, unless the
+## next summary adopts it (then the summary host owns the free).
+var frees_battle_setup := false
+## Set when a summary takes over and adopts `battle_setup`: the summary host
+## owns it from then on, this battle must not free it (review finding 9).
+var _setup_handed_to_summary := false
 ## Replace the battle scene with the full summary when it ends. Set by the
 ## scene that started the battle (tests leave it false and read the result).
 @export var use_summary := true
@@ -65,6 +72,15 @@ func _ready() -> void:
 	if autostart:
 		read_options(OS.get_cmdline_user_args())
 		start()
+
+
+func _exit_tree() -> void:
+	# Review finding 9: the summary hands this battle a duplicated setup that
+	# never entered the tree; free it here, queue_free would not. When a
+	# summary took over and adopted it, the summary host owns the free.
+	if frees_battle_setup and not _setup_handed_to_summary \
+			and battle_setup != null and is_instance_valid(battle_setup):
+		battle_setup.free()
 
 
 func read_options(args: PackedStringArray) -> void:
@@ -465,6 +481,11 @@ func _show_summary(result: Dictionary) -> void:
 	var summary: Control = (load(SUMMARY_SCENE) as PackedScene).instantiate()
 	summary.result = result
 	summary.setup = battle_setup
+	if summary.setup != null:
+		# A duplicate the summary allocated for this battle: from now on the
+		# summary host owns it (it may duplicate it again for the next battle
+		# and free it), this battle must not.
+		_setup_handed_to_summary = true
 	if summary.setup == null:
 		summary.setup = BattleSetup.new()
 		summary.setup.player_side = player_side

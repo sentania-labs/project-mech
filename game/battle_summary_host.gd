@@ -66,6 +66,10 @@ func _start_battle(seed_value: int) -> void:
 	if setup != null and is_instance_valid(setup):
 		var fresh: BattleSetup = setup.duplicate()
 		fresh.seed_value = seed_value
+		# The duplicate never enters the tree (the battle scene owns it from
+		# here), so the next battle frees it when it goes: queue_free on an
+		# unattached node would silently leak it.
+		next.frees_battle_setup = true
 		next.battle_setup = fresh
 	else:
 		next.battle_setup = null

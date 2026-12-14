@@ -296,6 +296,9 @@ func test_play_again_seed_is_a_fresh_draw() -> void:
 	# And the field itself: Same battle again always uses the setup's seed.
 	var again: int = setup.seed_value
 	check_eq(again, 11, "the setup keeps its seed for Same battle again")
+	# The unattached setup never enters the tree, so it cannot be freed
+	# through one: mark it for the host, which owns it from here.
+	host.frees_setup = true
 	_free(host)
 	tree.current_scene = null
 
