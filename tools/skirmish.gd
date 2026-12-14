@@ -12,6 +12,10 @@ const HALF_GAP := 300.0
 const SPACING := 40.0
 ## A fight still going after this long is a draw.
 const MAX_SECONDS := 600.0
+## No shot possible and none in flight for this long, with both sides
+## still fighting: a real stalemate. A single instant is not one: reloads
+## and repositioning pause the guns all the time, and the fights run.
+const STALEMATE_SECONDS := 30.0
 
 
 ## A battle with the eight units placed and no orders yet, or null if the data
@@ -34,6 +38,7 @@ static func make(seed_value: int) -> Battle:
 ## Returns {winner: 1, 2 or 0 for a draw, time, reason, steps}.
 static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: float = MAX_SECONDS) -> Dictionary:
 	var limit := int(max_seconds * Battle.STEPS_PER_SECOND)
+	var stale_since := -1.0
 	RoleOrders.apply(b)
 	while true:
 		b.step()
@@ -52,9 +57,17 @@ static func fight(b: Battle, on_events: Callable = Callable(), max_seconds: floa
 			return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
 		# Neither side can fire at anything and nothing is in flight: the
 		# fight is a stalemate (two assaults permanently reloading at each
-		# other ran seed 3 to the time limit), not a battle still fought.
+		# other ran seed 3 to the time limit). One silent instant is not a
+		# stalemate: reloads and repositioning pause the guns for seconds
+		# at a time while the fight continues, so only a silence lasting
+		# STALEMATE_SECONDS ends it.
 		if one > 0 and two > 0 and b.shots.is_empty() and not _any_shot_possible(b):
-			return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
+			if stale_since < 0.0:
+				stale_since = b.time()
+			elif b.time() - stale_since >= STALEMATE_SECONDS:
+				return {"winner": 0, "time": b.time(), "reason": "no working weapons left", "steps": b.step_count}
+		else:
+			stale_since = -1.0
 		if b.step_count >= limit:
 			return {"winner": 0, "time": b.time(), "reason": "time limit", "steps": b.step_count}
 	return {}
