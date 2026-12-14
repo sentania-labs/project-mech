@@ -52,12 +52,30 @@ var _buttons: Array[Button] = []
 
 func _build_header(box: VBoxContainer) -> void:
 	var winner := int(result.get("winner", 0))
+	# Review finding 10 / UX M1: a played battle (a setup naming the
+	# commanded side) also gets the player's verdict; an automatic watch
+	# keeps the plain winner line.
+	var player_side := int(setup.player_side) if setup != null and not setup.both_auto else 0
+	var verdict := ""
+	if winner != 0 and player_side != 0:
+		if winner == player_side:
+			verdict = "VICTORY"
+		else:
+			verdict = "DEFEAT"
+	if not verdict.is_empty():
+		var v := Label.new()
+		v.text = verdict
+		v.add_theme_font_size_override("font_size", 34)
+		v.add_theme_color_override("font_color", UiTheme.GREEN if verdict == "VICTORY" else UiTheme.RED)
+		v.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		box.add_child(v)
 	var title := Label.new()
 	if winner == 0:
 		title.text = "DRAW"
 		title.add_theme_color_override("font_color", Color(0.85, 0.85, 0.85))
 	else:
-		title.text = "%s wins" % ResultPanel.side_name(winner).to_upper()
+		# Sentence case: the old "SIDE TWO wins" mixed upper and lower case.
+		title.text = "%s wins" % ResultPanel.side_name(winner)
 		title.add_theme_color_override("font_color", MechDisplay.SIDE_COLOURS[winner])
 	title.add_theme_font_size_override("font_size", 34)
 	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER

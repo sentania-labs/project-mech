@@ -42,6 +42,10 @@ func _ready() -> void:
 	summary.result = result
 	summary.setup = setup
 	summary.joiner = joiner
+	if joiner:
+		# The joiner's battle came from the lobby, not a setup screen; the
+		# summary must not render a "you commanded" verdict for it.
+		summary.setup = null
 	summary.play_again.connect(func() -> void: _start_battle(_new_seed()))
 	summary.same_battle.connect(func() -> void: _start_battle(setup.seed_value if setup != null else 7))
 	summary.back_to_start.connect(_back_to_start)

@@ -190,7 +190,7 @@ func test_summary_scene_shows_the_result() -> void:
 	if winner == 0:
 		check("DRAW" in joined, "draw shown")
 	else:
-		check(("%s wins" % ResultPanel.side_name(winner).to_upper()) in joined, "winner shown")
+		check(("%s wins" % ResultPanel.side_name(winner)) in joined, "winner shown")
 	check("Battle length" in joined, "battle length shown")
 	for name in ["Silt Kite", "Deep Kiln", "Vault Meridian"]:
 		check(name in joined, "mech %s listed" % name)
@@ -253,7 +253,7 @@ func test_lan_joiner_summary_shows_only_back_to_start() -> void:
 	if winner == 0:
 		check("DRAW" in joined, "draw shown")
 	else:
-		check(("%s wins" % ResultPanel.side_name(winner).to_upper()) in joined, "winner shown")
+		check(("%s wins" % ResultPanel.side_name(winner)) in joined, "winner shown")
 	check("Battle length" in joined, "battle length shown")
 	check("DEALT" not in joined, "no stat columns for the joiner")
 	check("Silt Kite" not in joined, "no mech list for the joiner")
@@ -412,4 +412,74 @@ func test_lan_host_replay_leaves_the_game_first() -> void:
 	_free(host)
 	watcher.free()
 	runner.free()
+	tree.current_scene = null
+
+
+## Review finding 10 / UX M1: the summary must say whether the player won or
+## lost. A played battle (a setup with a side) gets a VICTORY / DEFEAT line
+## for the commanded side; an automatic watch keeps the plain winner line.
+## Casing stays consistent: "Side two wins", not "SIDE TWO wins".
+func test_summary_shows_victory_or_defeat_for_the_player() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var mk := func(side: int) -> Node:
+		var screen := preload("res://game/battle_summary_screen.gd").new()
+		var setup: Node = load("res://game/battle_setup.gd").new()
+		setup.player_side = 1
+		screen.setup = setup
+		screen.result = {"winner": 2, "time": 76.0, "reason": "time limit",
+			"survivors": [], "stats": []}
+		tree.root.add_child(screen)
+		return screen
+	var joined_of := func(screen: Node) -> String:
+		var texts: Array = []
+		for l in screen.find_children("*", "Label", true, false):
+			texts.append(l.text)
+		return "\n".join(texts)
+
+	# A player who commanded side one and side two won: DEFEAT, and the
+	# winner line below it in consistent casing.
+	var won: Node = mk.call(1)
+	var joined: String = joined_of.call(won)
+	check("DEFEAT" in joined, "the losing player sees DEFEAT: %s" % joined)
+	check("Side two wins" in joined, "the winner line keeps sentence case: %s" % joined)
+	check("SIDE TWO wins" not in joined, "no mixed-caps winner line: %s" % joined)
+	_free(won)
+
+	# The winner's view.
+	var won_screen := preload("res://game/battle_summary_screen.gd").new()
+	var s2: Node = load("res://game/battle_setup.gd").new()
+	s2.player_side = 2
+	won_screen.setup = s2
+	won_screen.result = {"winner": 2, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": []}
+	tree.root.add_child(won_screen)
+	joined = joined_of.call(won_screen)
+	check("VICTORY" in joined, "the winning player sees VICTORY: %s" % joined)
+	_free(won_screen)
+
+	# An automatic watch (both sides auto) has no player: no verdict line.
+	var watch := preload("res://game/battle_summary_screen.gd").new()
+	var s3: Node = load("res://game/battle_setup.gd").new()
+	s3.both_auto = true
+	watch.setup = s3
+	watch.result = {"winner": 2, "time": 76.0, "reason": "time limit",
+		"survivors": [], "stats": []}
+	tree.root.add_child(watch)
+	joined = joined_of.call(watch)
+	check("VICTORY" not in joined and "DEFEAT" not in joined, "an auto watch has no verdict: %s" % joined)
+	check("Side two wins" in joined, "the auto watch still names the winner: %s" % joined)
+	_free(watch)
+
+	# A draw stays a draw.
+	var draw := preload("res://game/battle_summary_screen.gd").new()
+	var s4: Node = load("res://game/battle_setup.gd").new()
+	s4.player_side = 1
+	draw.setup = s4
+	draw.result = {"winner": 0, "time": 120.0, "reason": "time limit",
+		"survivors": [], "stats": []}
+	tree.root.add_child(draw)
+	joined = joined_of.call(draw)
+	check("DRAW" in joined, "the draw still says DRAW: %s" % joined)
+	check("VICTORY" not in joined and "DEFEAT" not in joined, "no verdict on a draw: %s" % joined)
+	_free(draw)
 	tree.current_scene = null
