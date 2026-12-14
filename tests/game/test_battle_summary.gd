@@ -44,7 +44,11 @@ func _run_battle(seed_value: int) -> Dictionary:
 	var kills_by_source := {}
 	var shot_deaths := {}
 	while true:
-		AutoOrders.apply(b) if b.step_count % Battle.STEPS_PER_SECOND == 0 else null
+		# The runner drives auto sides through SideOrders (main's #20:
+		# RoleOrders by weight class), so the reference must do the same.
+		if b.step_count % Battle.STEPS_PER_SECOND == 0:
+			for side in [1, 2]:
+				SideOrders.apply(b, side)
 		b.step()
 		for e in b.take_events():
 			if e.type == "hit":
