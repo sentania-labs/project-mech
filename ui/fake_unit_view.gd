@@ -198,6 +198,11 @@ func is_friendly(unit_id) -> bool:
 	return _units[unit_id]["friendly"]
 
 
+## The demo roster has no simulation: every unit is always known.
+func is_spotted(unit_id) -> bool:
+	return _units.has(unit_id)
+
+
 func is_destroyed(unit_id) -> bool:
 	if not _units.has(unit_id):
 		return true

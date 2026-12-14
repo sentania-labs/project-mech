@@ -14,6 +14,9 @@ const BASE_HIT := 0.3
 const RANGE_FLOOR := 0.2
 const SPEED_PENALTY := 0.025  # per m/s
 const SPEED_FLOOR := 0.45
+## Indirect fire: the target is not in the firer's line of sight, so its
+## position comes from a spotter's report. Multiplied into the hit chance.
+const INDIRECT_PENALTY := 0.6
 
 
 static func range_factor(weapon: Dictionary, distance: float) -> float:

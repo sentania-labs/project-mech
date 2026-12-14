@@ -670,7 +670,7 @@ func _pick_unit_with_distance(
 	var best_id = null
 	var best_t := INF
 	for uid in unit_view.get_all_unit_ids():
-		if unit_view.is_destroyed(uid):
+		if unit_view.is_destroyed(uid) or not unit_view.is_spotted(uid):
 			continue
 		var friendly := unit_view.is_friendly(uid)
 		if enemies_only and friendly:

@@ -26,6 +26,11 @@ func test_replica_follows_host() -> void:
 	for i in host.battle.units.size():
 		check(host.battle.units[i].position.distance_to(rep.battle.units[i].position) < 1e-6, "unit %d" % i)
 		check_eq(rep.battle.units[i].destroyed, host.battle.units[i].destroyed, "destroyed %d" % i)
+	# The joiner's visibility is the host's spotting, not a local sim.
+	check_eq(rep.battle.spotted[1], host.battle.spotted[1], "spotted set 1")
+	check_eq(rep.battle.spotted[2], host.battle.spotted[2], "spotted set 2")
+	check(not rep.battle.spotted[1].is_empty() and not rep.battle.spotted[2].is_empty(),
+		"both sides have spotted something by the end")
 	# The replica never steps on its own.
 	var t := rep.battle.time()
 	rep.step_once()

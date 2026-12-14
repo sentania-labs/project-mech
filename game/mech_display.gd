@@ -56,6 +56,11 @@ var part_parent: Dictionary = {}
 
 var lost_locations: Dictionary = {}
 var scorched_locations: Dictionary = {}
+## Set by the battle scene while the unit's side has not spotted it: damage
+## is tracked but nothing is detached or thrown, so a knocked-off part of a
+## hidden enemy never reveals where it is. Once spotted, the queued damage
+## shows at once.
+var hidden := false
 var collapsed := false
 var _collapse_t := -1.0
 var _collapse_settle := Transform3D.IDENTITY
@@ -367,10 +372,14 @@ func sync_damage(u: SimUnit) -> void:
 	for loc in SimUnit.LOCATIONS:
 		if u.is_part_destroyed(loc):
 			if not lost_locations.has(loc):
+				# A hidden enemy keeps its parts on: detaching one would
+				# show where it is. It comes off when the unit is spotted.
+				if hidden:
+					continue
 				lose_location(loc)
 		elif u.armour[loc] <= 0.0 and not scorched_locations.has(loc):
 			scorch_location(loc)
-	if u.destroyed and not collapsed:
+	if u.destroyed and not collapsed and not hidden:
 		collapse()
 
 

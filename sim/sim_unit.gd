@@ -25,6 +25,19 @@ const CRAWL_FACTOR := 0.2
 ## Fraction of turn rate with one leg gone.
 const CRAWL_TURN_FACTOR := 0.5
 
+## Standing height by class (metres), the same numbers the models are built
+## at (game/battle_unit_view.gd). The cockpit sits COCKPIT_HEIGHT_FRACTION of
+## this above the feet; the target is taken at its centre of mass, half of it.
+const CLASS_HEIGHT := {"light": 8.0, "medium": 10.5, "heavy": 14.0, "assault": 19.0}
+## Default standing height when a definition carries no known class.
+const DEFAULT_HEIGHT := 10.0
+## Fraction of the standing height at which the cockpit sits.
+const COCKPIT_HEIGHT_FRACTION := 0.8
+## Sensor range in metres: a side spots enemies it has line of sight to
+## within this distance. A single constant for all units until sensors are
+## real data.
+const SENSOR_RANGE := 800.0
+
 enum Order { STOP, MOVE, ATTACK }
 
 var id: int = -1

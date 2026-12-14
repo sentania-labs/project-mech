@@ -28,6 +28,7 @@ Unit numbers are finite and positive. Armour may be zero. Every mount references
 | `min_range`, `optimal_range`, `max_range` | Ordered distances in metres. Min and max are inclusive. Optimal range describes the preferred engagement distance. |
 | `projectile_speed` | Metres per second. Zero denotes an instant hit. |
 | `shots_per_salvo` | Positive whole number of shots fired together |
+| `indirect` | Optional boolean, missile racks only. An indirect weapon needs no line of sight, but the target must be spotted by the firer's side, and its hit chance carries `Accuracy.INDIRECT_PENALTY` (see sim/README.md). |
 
 Weapon numbers are finite. Damage and reload time are positive, while heat, ranges and projectile speed may be zero. A salvo's damage and heat are each multiplied by `shots_per_salvo`.
 

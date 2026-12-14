@@ -122,6 +122,11 @@ func start() -> void:
 		d.setup(u, runner.ground, wreck_root)
 		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0)
 		displays[u.id] = d
+		# Enemies are hidden until the player's side has spotted them, and
+		# their display withholds damage while hidden (see _process).
+		if u.side != player_side:
+			d.visible = false
+			d.hidden = true
 		view.heights[u.id] = d.height
 		command_screen.register_unit_visual(u.id, d.body)
 	effects.displays = displays
@@ -224,6 +229,14 @@ func _process(delta: float) -> void:
 	for u in runner.battle.units:
 		var d: MechDisplay = displays[u.id]
 		d.engaged = MechDisplay.is_engaging(runner.battle, u)
+		# Enemies are only drawn once the player's side has spotted them.
+		# While an enemy is hidden its display also withholds damage: a
+		# detached part or a collapse would show where it is. The moment it
+		# is spotted, sync_damage releases everything that happened.
+		if u.side != player_side:
+			var spotted := runner.battle.is_spotted(player_side, u)
+			d.visible = spotted
+			d.hidden = not spotted
 		# Poses follow the battle state every frame. Their timers (walker,
 		# collapse) age only on the battle clock (clock_delta -> tick_clock),
 		# so they freeze while paused and run at speed_scale with the sim.
@@ -370,6 +383,8 @@ func set_speed(value: float) -> void:
 ## Camera for auto mode: frame the closest pair of enemies (where the fight
 ## is), eased so switching pairs pans smoothly. While they are still far
 ## apart, stay with side one's unit of that pair, looking toward the enemy.
+## Only spotted enemies count: the camera never reveals a mech no one has
+## seen. With nothing spotted it stays where it is.
 func _follow_action(delta: float) -> void:
 	var rig := command_screen.camera_rig
 	var best_d := INF
@@ -380,6 +395,8 @@ func _follow_action(delta: float) -> void:
 			continue
 		for e in runner.battle.units:
 			if e.destroyed or e.side != 2:
+				continue
+			if not runner.battle.is_spotted(1, e):
 				continue
 			var d := u.position.distance_to(e.position)
 			if d < best_d:

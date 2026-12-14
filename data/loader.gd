@@ -66,6 +66,10 @@ static func _read_object(path: String, errors: Array[String]) -> Dictionary:
 static func _validate_weapon(definition: Dictionary, path: String, errors: Array[String]) -> void:
 	if definition.get("kind") not in WEAPON_KINDS:
 		_error(errors, path, "kind", "expected ballistic, energy or missile")
+	if definition.has("indirect") and not definition.indirect is bool:
+		_error(errors, path, "indirect", "expected a boolean")
+	elif definition.get("indirect") == true and definition.get("kind") != "missile":
+		_error(errors, path, "indirect", "only missile racks fire indirectly")
 	for field in ["damage", "reload_time"]:
 		_check_number(definition.get(field), path, field, errors)
 	for field in ["heat_per_shot", "projectile_speed"]:

@@ -1,0 +1,14 @@
+{
+  "id": "bad_indirect_kind",
+  "display_name": "Bad Indirect Kind Fixture",
+  "kind": "ballistic",
+  "indirect": true,
+  "damage": 2,
+  "heat_per_shot": 1,
+  "reload_time": 2,
+  "min_range": 0,
+  "optimal_range": 100,
+  "max_range": 200,
+  "projectile_speed": 0,
+  "shots_per_salvo": 1
+}

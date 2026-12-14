@@ -51,16 +51,31 @@ func test_attacker_at_tolerance_edge_fires() -> void:
 	check(B.of_type(B.run(b2, 10.0), "weapon_fired", a2.id).size() >= 2, "walks in and fires")
 
 
-# 3. Auto orders always attack the nearest living enemy.
+# 3. Auto orders always attack the nearest SPOTTED living enemy: an unspotted
+# enemy is never targeted, and a spotted one is, even past sensor range.
 func test_auto_orders_switch_to_nearest() -> void:
 	var b := B.battle(1)
 	var a := b.add_unit(B.unit("heavy_02"), 2, Vector2.ZERO, 0.0)
 	var far := b.add_unit(B.dummy(), 1, Vector2(0, -400), 0.0)
 	b.order_attack(a, far)
 	var near := b.add_unit(B.dummy(), 1, Vector2(0, -305), 0.0)  # 76% of the distance
+	# Both enemies are known to side two (the spot is forced: this test is
+	# about target choice, not about the spotting pass).
+	b.spotted[2] = [far.id, near.id]
 	AutoOrders.apply(b)
 	check_eq(a.order_target, near.id, "switched to the nearer enemy")
 	check_eq(a.order, SimUnit.Order.ATTACK, "attacking")
+	# With neither enemy spotted, no auto order targets either.
+	var b2 := B.battle(1)
+	var a2 := b2.add_unit(B.unit("heavy_02"), 2, Vector2.ZERO, 0.0)
+	b2.add_unit(B.dummy(), 1, Vector2(0, -305), 0.0)
+	b2.add_unit(B.dummy(), 1, Vector2(0, -400), 0.0)
+	AutoOrders.apply(b2)
+	check_eq(a2.order, SimUnit.Order.STOP, "unspotted enemies are never targeted")
+	# Once spotted (however the spot happened), the nearer one is targeted.
+	b2.spotted[2] = [1]
+	AutoOrders.apply(b2)
+	check_eq(a2.order, SimUnit.Order.ATTACK, "spotted enemy is targeted")
 
 
 # 4. The scripted fight keeps its pause: red-2 does not fire before its

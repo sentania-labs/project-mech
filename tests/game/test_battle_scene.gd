@@ -151,6 +151,59 @@ func test_destroyed_arm_comes_off_model() -> void:
 	_free(scene)
 
 
+## A part knocked off an UNSPOTTED enemy must not reveal it: the display does
+## not detach the part at all while the unit stays hidden, and the moment the
+## side spots it the part comes off as wreckage it.
+func test_unspotted_enemy_detaches_nothing_until_spotted() -> void:
+	var tree := Engine.get_main_loop() as SceneTree
+	var scene: Node = (load(SCENE) as PackedScene).instantiate()
+	scene.autostart = false
+	scene.both_auto = true  # nobody commands: no auto orders can wander into sight
+	scene.player_side = 1
+	tree.root.add_child(scene)
+	scene.start()
+	scene.runner.running = false
+	var b: Battle = scene.runner.battle
+	# A side-two unit with a model, parked out of side one's sensor range so
+	# nothing spots it while it is damaged.
+	var u: SimUnit = null
+	for v in b.units:
+		if v.side == 2 and MechDisplay.model_exists(String(v.definition.id)):
+			u = v
+			break
+	check(u != null, "a side-two unit with a model")
+	if u == null:
+		_free(scene)
+		return
+	u.position = Vector2(0, 2000.0)
+	b.spotted[1] = []
+	check(not b.is_spotted(1, u), "the enemy starts unspotted")
+	var d: MechDisplay = scene.displays[u.id]
+	check(not d.visible, "the enemy is hidden")
+	check(d.model.find_child("arm_left_upper", true, false) != null, "arm present before")
+	b.damage_location(u, "arm_left", 1000.0)
+	_play(scene, 1.0)
+	check(not b.is_spotted(1, u), "the enemy is still unspotted after the damage")
+	check(u.is_part_destroyed("arm_left"), "arm destroyed in battle")
+	check(d.model.find_child("arm_left_upper", true, false) != null,
+		"the hidden enemy keeps its arm on the model")
+	check(scene.wreck_root.find_child("arm_left_upper", true, false) == null,
+		"no wreckage reveals the hidden enemy")
+	# Spot it: the part comes off now, as wreckage.
+	var friend: SimUnit = null
+	for v in b.units:
+		if v.side == 1 and not v.destroyed:
+			friend = v
+			break
+	friend.position = u.position + Vector2(50.0, 0.0)
+	_play(scene, 0.2)
+	check(b.is_spotted(1, u), "the side spots the enemy up close")
+	check(d.model.find_child("arm_left_upper", true, false) == null, "arm came off once spotted")
+	check(scene.wreck_root.find_child("arm_left_upper", true, false) != null,
+		"the arm lies as wreckage once the enemy is visible")
+	_free(scene)
+
+
 func test_pending_marker_only_without_model() -> void:
 	var scene := _make_scene()
 	for u in scene.runner.battle.units:
