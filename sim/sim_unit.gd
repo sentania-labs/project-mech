@@ -20,6 +20,9 @@ const WEAPON_NUMBERS: Array[String] = ["damage", "heat_per_shot", "reload_time",
 ## Seconds from standing to top speed on flat ground. The data has no
 ## acceleration field, so acceleration = top_speed / TIME_TO_TOP_SPEED.
 const TIME_TO_TOP_SPEED := 2.0
+## Walking is this fraction of the running speed limit (top_speed is the
+## running speed). Used everywhere a pace caps movement.
+const WALK_SPEED_FACTOR := 0.5
 ## Fraction of top speed with one leg gone.
 const CRAWL_FACTOR := 0.2
 ## Fraction of turn rate with one leg gone.
@@ -46,6 +49,18 @@ const SENSOR_RANGE := 800.0
 ##   PURSUE: close on the combat target to engage range (an attack order
 ##           given with no movement order). Ends when the target does.
 enum Move { NONE, GOTO, PURSUE }
+
+## The pace a GOTO movement order is given at:
+##   OWN:            each unit runs at its own limit (today's behaviour).
+##   TOGETHER_WALK:  the whole order moves at the walking speed of the
+##                   slowest unit that received the order.
+##   TOGETHER_RUN:   the whole order moves at the running speed of the
+##                   slowest unit that received the order.
+## The cap for a group order is worked out when the order is given, from the
+## receiving units' current speed limits (leg damage lowers them), and does
+## not change if a unit is later destroyed. It lives on `move_speed_cap` and
+## applies to the movement order only: halt or arrival clears it.
+enum Pace { OWN, TOGETHER_WALK, TOGETHER_RUN }
 
 var id: int = -1
 var side: int = 0
@@ -85,11 +100,15 @@ var weapon_state: RefCounted
 var heat_level := 0
 var was_overheated := false
 
-## Movement order (Move) and its goal. A per-order speed mode belongs next
-## to these: set by Battle.order_move with the point, read in
-## Battle._move_unit where the target speed is worked out.
+## Movement order (Move) and its goal, plus the order's pace (Pace) and the
+## speed cap it was given: -1 for no cap (own speed), otherwise a speed in m/s
+## that the unit keeps below while walking the order (leg damage and terrain
+## scale it further). Both are set by Battle.order_move with the point and
+## cleared when the movement order ends.
 var move_order: int = Move.NONE
 var move_point := Vector2.ZERO
+var move_pace: int = Pace.OWN
+var move_speed_cap := -1.0
 ## Combat order: the unit id it is ordered to attack, -1 for none. Kept
 ## through movement orders; cleared by Battle.order_cease_fire, by the
 ## target's destruction and by the unit's own.
