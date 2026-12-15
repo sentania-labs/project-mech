@@ -20,7 +20,8 @@ code reads this state and the event list; it never writes them.
 var data := preload("res://data/loader.gd").load_all()
 var b := Battle.new(seed, data.weapons, my_ground)  # ground optional, flat Ground if null
 var u := b.add_unit(data.units["light_01"], 1, Vector2(x, z), heading)
-b.order_move(u, Vector2(x, z))         # movement order; keeps the target
+b.order_move(u, Vector2(x, z))         # movement order (own speed); keeps the target
+b.order_move_group([u, v], Vector2(x, z), SimUnit.Pace.TOGETHER_WALK)  # paced group move
 b.order_attack(u, target)              # combat order; keeps the move
 b.order_stop(u)                        # clears the move only
 b.order_cease_fire(u)                  # clears the target only
@@ -155,7 +156,15 @@ lasts about one to two and a half minutes.
     (`order_move`) and ends on arrival (within 0.5 m); `PURSUE` closes on
     the attack target to `engage_range` (any value, even under 0.5 m) and
     is what `order_attack` sets when there is no `GOTO`. `order_stop`
-    clears it. A later per-order speed mode belongs beside `move_point`.
+    clears it, along with the order's pace. A `GOTO` also carries a pace
+    (`unit.move_pace`, `SimUnit.Pace`): `OWN` (default, each unit's own run
+    speed), `TOGETHER_WALK` or `TOGETHER_RUN`, where the group is capped at
+    the slowest receiver's walk / run speed (`unit.move_speed_cap`, -1 for
+    no cap), worked out when the order is given
+    (`Battle.order_move(u, point, pace)`, `order_move_group`). Walk is half
+    run via `SimUnit.WALK_SPEED_FACTOR`; leg damage lowers the cap because
+    it lowers `mobility_speed`. `move_single` marks an order given to one
+    unit, so the UI can read the pace as plain Walking / Running.
   - Combat (`unit.order_target`, -1 for none): set by `order_attack`,
     cleared by `order_cease_fire` (which also ends a `PURSUE`) and when the
     target is destroyed.
