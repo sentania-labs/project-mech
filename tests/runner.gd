@@ -5,7 +5,9 @@ extends SceneTree
 ## A test script may extend TestCase (check helpers) or any plain RefCounted;
 ## a plain test fails only on an engine error or failed assert().
 ## Any engine error or assert() failure during a test marks it FAIL.
-## A test that does not finish in TIMEOUT_SEC fails.
+## A test that does not finish in TIMEOUT_SEC fails. A test script that
+## legitimately does a lot of real work (several scene builds and whole
+## battles) may declare `var timeout_sec := 90.0` to get a longer limit.
 ##
 ## Usage: godot --headless --path . --script tests/runner.gd [-- <path-filter>]
 
@@ -58,13 +60,16 @@ func _run_all() -> void:
 			var before_time_scale := Engine.time_scale
 			var before_size := root.get_window().size if root.get_window() != null else Vector2i.ZERO
 			var before_scale := root.get_window().content_scale_factor if root.get_window() != null else 1.0
+			var limit := TIMEOUT_SEC
+			if "timeout_sec" in t:
+				limit = maxf(TIMEOUT_SEC, float(t.timeout_sec))
 			_invoke(t, m)
 			var start := Time.get_ticks_msec()
-			while not _done and (Time.get_ticks_msec() - start) < TIMEOUT_SEC * 1000.0:
+			while not _done and (Time.get_ticks_msec() - start) < limit * 1000.0:
 				await process_frame
 			var errs: Array = []
 			if not _done:
-				errs.append("timed out after %ds (awaited signal never fired?)" % int(TIMEOUT_SEC))
+				errs.append("timed out after %ds (awaited signal never fired?)" % int(limit))
 			if "failures" in t:
 				errs.append_array(t.failures)
 			errs.append_array(_logger.errors)
