@@ -81,10 +81,11 @@ const EVENT_FIELDS := {
 ##   14..19 armour (six locations), 20..25 structure,
 ##   26 aim target (-1 none), 27 torso twist, 28 hold fire (0/1),
 ##   29 movement pace (SimUnit.Pace; own when not walking an order),
-##   30.. reload per mount
+##   30 single-unit walk order (0/1),
+##   31.. reload per mount
 ## Both orders ride in every state, so the joiner always shows what the host
 ## has: a unit walking its path with a target keeps both.
-const UNIT_FIXED := 30
+const UNIT_FIXED := 31
 ## One bit per unit per side in the state packet's "spotted" list: bit
 ## (16 * (side - 1) + unit id), so a side's set of enemy ids rides in one
 ## int. MAX_UNITS caps ids below 16.
@@ -354,6 +355,7 @@ static func encode_state(battle: Battle) -> Dictionary:
 		a.append(u.torso_twist)
 		a.append(1 if u.hold_fire else 0)
 		a.append(u.move_pace)
+		a.append(1 if u.move_single else 0)
 		var reloads: Array = u.weapon_state.get("_reloads")
 		for i in u.weapons.size():
 			a.append(float(reloads[i]) if reloads != null and i < reloads.size() else 0.0)
@@ -459,8 +461,11 @@ static func _unit_error(v: Variant, u: SimUnit, unit_count: int) -> String:
 		return "flags"
 	if a[29] != floorf(a[29]) or a[29] < 0.0 or a[29] >= float(SimUnit.Pace.size()):
 		return "pace"
-	if a[5] != float(SimUnit.Move.GOTO) and a[29] != 0.0:
-		return "pace"
+	if a[5] != float(SimUnit.Move.GOTO):
+		if a[29] != 0.0 or a[30] != 0.0:
+			return "pace"
+	if a[30] not in [0.0, 1.0]:
+		return "flags"
 	if a[9] not in [0.0, 1.0] or a[12] not in [0.0, 1.0] or a[10] != floorf(a[10]) or a[10] < 0.0 or a[10] > 63.0:
 		return "flags"
 	if a[11] < 0.0 or a[11] > 1.0e6 or a[13] not in [0.0, 1.0, 2.0, 3.0]:
@@ -489,6 +494,7 @@ static func _write_unit(a: PackedFloat64Array, u: SimUnit) -> void:
 	u.torso_twist = a[27]
 	u.hold_fire = a[28] != 0.0
 	u.move_pace = int(a[29])
+	u.move_single = a[30] != 0.0
 	u.destroyed = a[9] != 0.0
 	var mask := int(a[10])
 	u.destroyed_parts.clear()

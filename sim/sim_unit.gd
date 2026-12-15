@@ -109,6 +109,11 @@ var move_order: int = Move.NONE
 var move_point := Vector2.ZERO
 var move_pace: int = Pace.OWN
 var move_speed_cap := -1.0
+## True when this walk order was given to this unit alone: the UI then reads
+## the pace as plain Walking / Running instead of the group pace names.
+## Set by Battle.order_move and a one-unit group order, cleared with the
+## order.
+var move_single := false
 ## Combat order: the unit id it is ordered to attack, -1 for none. Kept
 ## through movement orders; cleared by Battle.order_cease_fire, by the
 ## target's destruction and by the unit's own.

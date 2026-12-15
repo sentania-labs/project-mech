@@ -139,6 +139,7 @@ func order_move(u: SimUnit, point: Vector2, pace: int = SimUnit.Pace.OWN) -> voi
 	u.move_point = point
 	u.move_pace = pace
 	u.move_speed_cap = pace_cap([u], pace)
+	u.move_single = true
 
 ## Movement order for a whole group at one point: every unit gets the point
 ## and the pace, and the together paces cap the group at the walking or
@@ -155,6 +156,10 @@ func order_move_group(units: Array, point: Vector2, pace: int = SimUnit.Pace.OWN
 ## The cap is still the one the whole group shares.
 func order_move_group_points(units: Array, goals: Array, pace: int = SimUnit.Pace.OWN) -> void:
 	var cap := pace_cap(units, pace)
+	var n := 0
+	for u in units:
+		if owns(u) and not u.destroyed:
+			n += 1
 	for i in units.size():
 		var u: SimUnit = units[i]
 		if owns(u) and not u.destroyed:
@@ -162,6 +167,7 @@ func order_move_group_points(units: Array, goals: Array, pace: int = SimUnit.Pac
 			u.move_point = goals[i]
 			u.move_pace = pace
 			u.move_speed_cap = cap
+			u.move_single = n == 1
 
 ## The speed cap a movement order at `pace` gives `units`: -1 for own speed
 ## (each unit runs at its own limit), otherwise the slowest unit's speed
@@ -197,6 +203,7 @@ func order_stop(u: SimUnit) -> void:
 	u.move_order = SimUnit.Move.NONE
 	u.move_pace = SimUnit.Pace.OWN
 	u.move_speed_cap = -1.0
+	u.move_single = false
 
 ## Cease fire: clears the combat order. A PURSUE (closing on that target)
 ## ends with it; a GOTO is kept.
@@ -382,6 +389,7 @@ func _arrive(u: SimUnit) -> void:
 	u.move_order = SimUnit.Move.NONE
 	u.move_pace = SimUnit.Pace.OWN
 	u.move_speed_cap = -1.0
+	u.move_single = false
 	u.speed = 0.0
 	_emit({"type": "unit_arrived", "unit": u.id, "x": u.position.x, "z": u.position.y})
 
