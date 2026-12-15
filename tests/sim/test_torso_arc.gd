@@ -245,25 +245,122 @@ func test_opponent_fires_abeam_while_withdrawing() -> void:
 	check(at_foe >= 2, "fired across at the enemy (%d)" % at_foe)
 
 
-func test_opponent_reads_a_shooter_by_its_torso_reach() -> void:
-	# The medium covers a hurt squadmate by going after its shooter: an
-	# enemy whose torso can come round onto the mate, read from its heading
-	# and TORSO_TWIST_LIMIT + FIRE_ARC.
+## Review M2: the medium covering a hurt squadmate goes after the enemy
+## shooting it: one that hit it lately, else one that can fire at it right
+## now (inside its torso cone, in range, line of sight). An enemy that could
+## only reach it by twisting is no shooter.
+static func _cover_setup(decoy_off: float, shooter_off: float) -> Dictionary:
+	var b := R.battle()
+	var med := b.add_unit(R.tough(R.def_of("medium", "long", 16.0)), 1, Vector2.ZERO, PI)
+	var mate := b.add_unit(R.tough(R.def_of("light", "touch", 10.0, "arm_left")), 1, Vector2(0, -100), PI)
+	b.damage_location(mate, "arm_left", 99999.0)  # unarmed: it attacks nobody
+	# Both face the mate (heading toward it) turned `off` away. The decoy is
+	# nearer the mate than the shooter; neither is in the medium's 400 m.
+	var shooter := b.add_unit(R.tough(R.def_of("heavy", "sniper")), 2, Vector2(0, -450), 0.0)
+	var decoy := b.add_unit(R.tough(R.def_of("heavy", "sniper")), 2, Vector2(250, -330), 0.0)
+	for pair in [[shooter, shooter_off], [decoy, decoy_off]]:
+		var e: SimUnit = pair[0]
+		e.heading = wrapf(SimUnit.heading_toward(mate.position - e.position) - float(pair[1]), -PI, PI)
+	var far := b.add_unit(R.tough(R.def_of("heavy", "touch")), 2, Vector2(-420, 0), PI)
+	b.order_hold_fire(decoy, true)
+	R.spot_all(b)
+	RoleOrders.apply(b, 1)
+	return {"b": b, "med": med, "mate": mate, "shooter": shooter, "decoy": decoy, "far": far}
+
+
+func test_opponent_covers_against_the_enemy_actually_shooting() -> void:
 	var reach := Battle.TORSO_TWIST_LIMIT + Battle.FIRE_ARC
-	for off in [reach - deg_to_rad(5.0), reach + deg_to_rad(5.0)]:
-		var b := R.battle()
-		var med := b.add_unit(R.tough(R.def_of("medium", "long", 16.0)), 1, Vector2.ZERO, PI)
-		var mate := b.add_unit(R.tough(R.def_of("light", "touch", 10.0, "arm_left")), 1, Vector2(0, -100), PI)
-		b.damage_location(mate, "arm_left", 99999.0)
-		# The shooter faces +Z (heading PI, toward the mate) turned by `off`.
-		var shooter := b.add_unit(R.tough(R.def_of("heavy", "sniper")), 2, Vector2(0, -430), wrapf(PI - off, -PI, PI))
-		var decoy := b.add_unit(R.tough(R.def_of("heavy", "touch")), 2, Vector2(420, 0), PI)
-		R.spot_all(b)
-		RoleOrders.apply(b, 1)
-		b.damage_location(mate, "torso", 5.0, "front", shooter.id)
-		b.step()
-		RoleOrders.apply(b, 1)
-		if off < reach:
-			check_eq(med.order_target, shooter.id, "in reach: the shooter (%.0f deg)" % rad_to_deg(off))
+	var in_reach_only := (Battle.FIRE_ARC + reach) * 0.5  # past the cone, inside the reach
+	# The decoy could reach the mate by twisting; the sniper hit it.
+	var s := _cover_setup(in_reach_only, in_reach_only)
+	check(Battle.in_torso_reach(s.decoy, s.mate.position) and not Battle.in_torso_cone(s.decoy, s.mate.position),
+		"set-up: the decoy only reaches the mate by twisting")
+	s.b.damage_location(s.mate, "torso", 5.0, "front", s.shooter.id)
+	s.b.step()
+	RoleOrders.apply(s.b, 1)
+	check_eq(s.med.order_target, s.shooter.id, "goes after the enemy that hit the mate, not the nearer decoy")
+	# A hit from nobody known: the enemy that can fire on the mate now counts,
+	# one that would have to twist does not.
+	for case in [[0.0, true], [in_reach_only, false]]:
+		var c := _cover_setup(float(case[0]), reach + deg_to_rad(10.0))
+		c.b.damage_location(c.mate, "torso", 5.0, "front", -1)
+		c.b.step()
+		RoleOrders.apply(c.b, 1)
+		var found: SimUnit = RoleOrders._shooter_of_hurt_ally(c.b, RoleOrders._state(c.b), c.med, c.b.time())
+		if bool(case[1]):
+			check(found == c.decoy, "an enemy with the mate in its cone is the shooter")
+			check_eq(c.med.order_target, c.decoy.id, "and the medium goes after it")
 		else:
-			check_eq(med.order_target, decoy.id, "out of reach: not the shooter (%.0f deg)" % rad_to_deg(off))
+			check(found == null, "an enemy that would have to twist is not")
+
+
+# --- review M1: incoming hits read the torso ---------------------------------------
+
+func test_hit_arc_follows_the_torso() -> void:
+	var b := F.battle(9)
+	var u := b.add_unit(_tough(F.mech_def()), 1, Vector2.ZERO, 0.0)
+	var from := _at(0.0, 50.0)  # straight ahead of the legs
+	check_eq(b.apply_hit(u, 1.0, from) != "", true, "set-up: a hit lands")
+	check_eq(String(b.events.back().arc), "front", "untwisted: the front row")
+	for twist in [Battle.TORSO_TWIST_LIMIT, -Battle.TORSO_TWIST_LIMIT, Battle.TORSO_TWIST_LIMIT * 0.5]:
+		u.torso_twist = twist
+		var want := HitTable.arc_for(u.position, u.heading + twist, from)
+		b.clear_events()
+		var arms := {"arm_left": 0, "arm_right": 0}
+		for i in 600:
+			var loc := b.apply_hit(u, 0.001, from)
+			if arms.has(loc):
+				arms[loc] += 1
+		check(b.events.filter(func(e): return e.type == "hit").all(func(e): return e.arc == want),
+			"twist %.0f deg: every hit uses the torso's arc (%s)" % [rad_to_deg(twist), want])
+		if want == "right":
+			check(arms.arm_right > 3 * arms.arm_left, "the torso's right side takes the arm hits (%s)" % arms)
+		elif want == "left":
+			check(arms.arm_left > 3 * arms.arm_right, "the torso's left side takes the arm hits (%s)" % arms)
+
+
+# --- review L3: the side the torso takes past its limit -----------------------------
+
+## For every bearing and starting twist, a target the torso can reach ends
+## up inside its cone, for the battle's numbers and for a 60 degree cone (and
+## a few other twist limits): the side choice never strands it.
+func test_side_choice_never_strands_a_reachable_target() -> void:
+	var cones := [Battle.FIRE_ARC, deg_to_rad(60.0)]
+	var limits := [Battle.TORSO_TWIST_LIMIT, Battle.TORSO_TWIST_LIMIT * 0.5, Battle.TORSO_TWIST_LIMIT * 1.5]
+	for arc in cones:
+		for limit in limits:
+			var bad := 0
+			for deg in range(-180, 181):
+				var rel := deg_to_rad(float(deg))
+				for f in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+					var twist: float = limit * f
+					var want := Battle.twist_toward(rel, twist, limit, arc)
+					if absf(want) > limit + 1e-9:
+						bad += 1
+					if absf(rel) <= limit + arc and absf(wrapf(rel - want, -PI, PI)) > arc + 1e-9:
+						bad += 1
+					# Turned all the way round, it stays put (the choice is stable).
+					if absf(Battle.twist_toward(rel, want, limit, arc) - want) > 1e-9:
+						bad += 1
+			check_eq(bad, 0, "cone %.0f, limit %.0f deg: stranded or unstable choices"
+				% [rad_to_deg(arc), rad_to_deg(limit)])
+	# Out of reach and near dead astern: the torso keeps its side.
+	var l := Battle.TORSO_TWIST_LIMIT
+	if l + Battle.FIRE_ARC < PI - deg_to_rad(2.0):
+		check(absf(Battle.twist_toward(PI - deg_to_rad(1.0), -l) + l) < 1e-9, "astern, twisted right: stays right")
+		check(absf(Battle.twist_toward(-PI + deg_to_rad(1.0), l) - l) < 1e-9, "astern, twisted left: stays left")
+
+
+## The reviewer's case in a battle with the shipped numbers: the torso held
+## at one limit, then a target in reach on the far side, past the limit
+## there. It swings across and fires.
+func test_torso_swings_across_to_a_reachable_target() -> void:
+	var reach := Battle.TORSO_TWIST_LIMIT + Battle.FIRE_ARC
+	for side in [1.0, -1.0]:
+		var s := _setup(_at(side * (reach - deg_to_rad(3.0))))
+		s.u.torso_twist = -side * Battle.TORSO_TWIST_LIMIT
+		s.b.order_attack(s.u, s.t)
+		s.b.order_move(s.u, PATH_END)
+		var t := _track(s.b, s.u, 2.0 * Battle.TORSO_TWIST_LIMIT / s.u.turn_rate + 1.0)
+		check(not t.fired.is_empty(), "fired after swinging across (side %d)" % side)
+		check(signf(s.u.torso_twist) == side, "the torso is on the target's side")

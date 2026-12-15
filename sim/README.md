@@ -110,13 +110,16 @@ unit with `push_error` and returns null.
   target off to the side is fired on only once the torso has come round
   far enough to put it in the cone; with nothing to aim at it turns back to
   straight ahead at the same rate. A target more than `TORSO_TWIST_LIMIT +
-  FIRE_ARC` (135° with today's numbers) off the heading is out of reach (`Battle.in_torso_reach`)
-  and cannot be hit while the legs keep their course: on a move the torso
-  waits at its limit; standing (no move order, or closing with an attack
-  order) the legs turn to face the target as they always have. The torso
-  never slows, stops or turns the legs. `Battle.mount_facing(u, i)` is the
-  cone's centre for mount `i`; today every mount points where the torso
-  does (it is the place to change if arms ever aim on their own).
+  FIRE_ARC` (135° with today's numbers) off the heading is out of reach
+  (`Battle.in_torso_reach`) and cannot be hit while the legs keep their
+  course: on a move the torso waits at the limit nearer the target, keeping
+  its side for a target crossing dead astern (`Battle.twist_toward`; a
+  target in reach is always brought into the cone, whatever the two
+  numbers). Standing (no move order, or closing with an attack order) the
+  legs turn to face the target as they always have. The torso never slows,
+  stops or turns the legs. `Battle.mount_facing(u, i)` is the cone's centre
+  for mount `i`; today every mount points where the torso does (it is the
+  place to change if arms ever aim on their own).
 - Enemies of opportunity: on a move with no attack order, the unit aims at
   a spotted enemy a working weapon can hit with the torso brought round
   (`battle.can_hit_now`: in torso reach, range, line of sight or a live
@@ -124,9 +127,16 @@ unit with `push_error` and returns null.
   the torso's cone (`Battle.in_torso_cone`) comes first, so it keeps
   shooting what it points at; then the nearest, ties by id.
 - The computer opponent (`RoleOrders`) plays by the same rules: its
-  units fire through the same battle code, and when it judges which enemy
-  is shooting a squadmate it counts an enemy whose torso can reach the
-  squadmate (`Battle.in_torso_reach`, read from the visible heading).
+  units fire through the same battle code. When it judges which enemy is
+  shooting a squadmate it takes the nearest enemy that hit the squadmate
+  within its under-fire window (`unit.hit_by`, below), else the nearest
+  that can fire at it right now (inside its current torso cone, a weapon in
+  range, line of sight). An enemy that could only reach it by twisting does
+  not count.
+- `unit.hit_by` records, for each shooter id, the battle time of its
+  latest hit on the unit (set by `damage_location` when the hit names its
+  source). It is host-side bookkeeping for the opponent and is not sent to
+  the LAN joiner.
 - Every shot of a salvo rolls its own hit from `battle.rng` when fired, with
   `Accuracy.hit_chance(weapon, distance, target speed)`. It lands
   `distance / projectile_speed` seconds later (0 speed: the same step), at
@@ -235,8 +245,12 @@ func water_depth_at(x: float, z: float) -> float  # metres, 0 dry
 `from_position` is the shooter's `Vector2(x, z)` or a `Vector3`. Returns the
 location rolled, or `""` if the target was already destroyed.
 
-1. Arc from the shot direction relative to the target's facing: `front`
-   (within 60° of ahead), `rear` (within 45° of behind), else `left`/`right`.
+1. Arc from the shot direction relative to where the target's **torso**
+   points (`Battle.torso_facing`: heading + `torso_twist`), not its legs,
+   since the table's locations are mostly the upper body: `front` (within
+   60° of ahead), `rear` (within 45° of behind), else `left`/`right`. A unit
+   twisted 90° to its left and shot from straight ahead of its legs takes
+   the hit on its right side.
 2. Location rolled from the arc's row in `HitTable.TABLE` with `battle.rng`.
    Front hits spread over arms and head; rear hits mostly torso and legs;
    side hits favour that side's arm and leg.
@@ -267,7 +281,7 @@ steps carry the last step's number).
 | `part_destroyed` | `unit`, `location`, `weapons_lost` (weapon indices) |
 | `unit_immobilized` | `unit` (second leg gone) |
 | `unit_destroyed` | `unit`, `cause` (`head` or `torso`) |
-| `weapon_fired` | `unit`, `mount`, `weapon` (weapon id), `location` (mount location), `target`, `shots`, `distance`, `chance` (per shot), `travel_time` (s, 0 for instant) |
+| `weapon_fired` | `unit`, `mount`, `weapon` (weapon id), `location` (mount location), `target`, `shots`, `distance`, `chance` (per shot), `travel_time` (s, 0 for instant), `twist` (the torso twist it fired with; the display poses the shot with it) |
 | `spotted` | `side` (who did the spotting), `unit` (the enemy spotted) |
 | `shot_landed` | `unit` (shooter), `target`, `mount`, `weapon`, `damage`, `flight_time`; the `hit` event follows |
 | `shot_missed` | `unit` (shooter), `target`, `mount`, `weapon`, `flight_time`, `reason` (`missed` or `target_destroyed`) |

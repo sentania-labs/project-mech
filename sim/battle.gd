@@ -40,6 +40,11 @@ const FIRE_ARC := deg_to_rad(45.0)
 ## turning the legs (in_torso_reach); one farther round cannot while the
 ## legs keep their course.
 const TORSO_TWIST_LIMIT := deg_to_rad(90.0)
+## With the aim target past the twist limit and out of the cone from either
+## limit (out of reach, round behind), the torso changes sides only when the
+## other limit is nearer the target by more than this. Stops a target
+## crossing dead astern from swinging the torso across and back.
+const TORSO_SIDE_HYSTERESIS := deg_to_rad(5.0)
 ## How a mount can fire at a target (_shot_mode).
 const SHOT_NONE := 0
 const SHOT_DIRECT := 1
@@ -585,25 +590,49 @@ static func in_torso_reach(u: SimUnit, p: Vector2) -> bool:
 ## combat order it aims at nothing, as before. The twist turns at the unit's
 ## turn rate toward the aim bearing, no farther than TORSO_TWIST_LIMIT either
 ## side of the heading, and back to straight ahead with nothing to aim at.
-## A target behind the unit, past the limit, keeps the torso on the side it
-## is already twisted to rather than swinging it across. It never moves the
-## legs.
+## The side the torso takes for a target past the limit is twist_toward's.
+## It never moves the legs.
 func _aim_unit(u: SimUnit, dt: float) -> void:
 	_drop_dead_target(u)
 	u.aim_target = u.order_target
 	if u.aim_target < 0 and u.move_order == SimUnit.Move.GOTO:
 		u.aim_target = _opportunity_target(u)
+	u.torso_twist = turned_twist(u, get_unit(u.aim_target), dt)
+
+## The twist `u` has after turning `seconds` at its turn rate toward
+## `target` (null: back to straight ahead), within TORSO_TWIST_LIMIT. The
+## battle's own aiming, and the LAN joiner's guess between state packets.
+static func turned_twist(u: SimUnit, target: SimUnit, seconds: float) -> float:
 	var want := 0.0
-	var t := get_unit(u.aim_target)
-	if t != null and u.position.distance_squared_to(t.position) > 1e-8:
-		var rel := bearing_off(u, t.position, u.heading)
-		want = clampf(rel, -TORSO_TWIST_LIMIT, TORSO_TWIST_LIMIT)
-		# Near straight behind, either limit is as good: do not flip sides.
-		if absf(rel) > PI - FIRE_ARC and absf(u.torso_twist) > 1e-6 and signf(u.torso_twist) != signf(rel):
-			want = -want
-	var step := u.turn_rate * dt
-	u.torso_twist = clampf(u.torso_twist + clampf(want - u.torso_twist, -step, step),
+	if target != null and not target.destroyed and u.position.distance_squared_to(target.position) > 1e-8:
+		want = twist_toward(bearing_off(u, target.position, u.heading), u.torso_twist)
+	return clampf(move_toward(u.torso_twist, want, u.turn_rate * maxf(seconds, 0.0)),
 		-TORSO_TWIST_LIMIT, TORSO_TWIST_LIMIT)
+
+## The twist to turn toward for a target `rel` radians off the legs' heading
+## (+ = left), from the current `twist`. Within the limit: straight at it.
+## Past it, one of the two limits:
+##   - the one on the current side if the target is inside its cone there;
+##   - else the other one if the target is inside its cone there (a target
+##     in reach is never left outside the cone);
+##   - else (out of reach) the limit nearer the target, the current side
+##     winning unless the other is nearer by more than TORSO_SIDE_HYSTERESIS.
+## `limit` and `arc` default to the battle's constants; tests pass others.
+static func twist_toward(rel: float, twist: float, limit: float = TORSO_TWIST_LIMIT,
+		arc: float = FIRE_ARC) -> float:
+	rel = wrapf(rel, -PI, PI)
+	if absf(rel) <= limit:
+		return rel
+	var side := signf(twist) if absf(twist) > 1e-9 else signf(rel)
+	var here := side * limit
+	var there := -here
+	var d_here := absf(wrapf(rel - here, -PI, PI))
+	var d_there := absf(wrapf(rel - there, -PI, PI))
+	if d_here <= arc:
+		return here
+	if d_there <= arc:
+		return there
+	return there if d_there < d_here - TORSO_SIDE_HYSTERESIS else here
 
 ## The enemy a unit with no combat order fires at as it passes: spotted,
 ## living, and one a working weapon can hit with the torso brought round
@@ -714,7 +743,7 @@ func _fire_unit(u: SimUnit) -> void:
 		var travel := 0.0 if float(w.projectile_speed) <= 0.0 else dist / float(w.projectile_speed)
 		_emit({"type": "weapon_fired", "unit": u.id, "mount": i, "weapon": String(u.weapons[i].weapon_id),
 			"location": String(u.weapons[i].location), "target": t.id, "shots": n,
-			"distance": dist, "chance": chance, "travel_time": travel})
+			"distance": dist, "chance": chance, "travel_time": travel, "twist": u.torso_twist})
 		for s in n:
 			shots.append({"unit": u.id, "target": t.id, "mount": i, "weapon": String(u.weapons[i].weapon_id),
 				"damage": float(w.damage), "from": u.position, "fired_at": elapsed,
@@ -780,14 +809,17 @@ func _heat_events(u: SimUnit) -> void:
 # --- damage -------------------------------------------------------------
 
 ## A hit for `damage` on `target`, fired from `from_position` (Vector2 x,z or
-## Vector3 world). Picks the location from the arc and the battle generator.
+## Vector3 world). Picks the location from the arc (taken from the target's
+## torso direction, torso_facing, not its legs) and the battle generator.
 ## `source_id` (optional) is the firing unit's id, copied into the events.
 ## Returns the location rolled, or "" if the target was already destroyed.
 func apply_hit(target: SimUnit, damage: float, from_position, source_id: int = -1) -> String:
 	if not owns(target) or target.destroyed or damage <= 0.0:
 		return ""
 	var from_xz: Vector2 = from_position if from_position is Vector2 else Vector2(from_position.x, from_position.z)
-	var arc := HitTable.arc_for(target.position, target.heading, from_xz)
+	# The arc is read off where the torso points: the table's locations are
+	# mostly the upper body, and a turned torso shows its side.
+	var arc := HitTable.arc_for(target.position, torso_facing(target), from_xz)
 	var loc := HitTable.roll(arc, rng)
 	damage_location(target, loc, damage, arc, source_id)
 	return loc
@@ -795,13 +827,16 @@ func apply_hit(target: SimUnit, damage: float, from_position, source_id: int = -
 ## Put `damage` on one location. Armour first, then structure. A hit on an
 ## already destroyed arm or leg lands on the torso instead. Damage beyond what
 ## the location can take (the hit that destroys it) is lost, not carried on.
-## Emits one "hit" event. Ignores units not in this battle.
+## Emits one "hit" event. Ignores units not in this battle. A hit with a
+## `source_id` records when that unit last hit the target (SimUnit.hit_by).
 func damage_location(target: SimUnit, loc: String, damage: float, arc: String = "", source_id: int = -1) -> void:
 	if not owns(target) or target.destroyed or damage <= 0.0 or loc not in SimUnit.LOCATIONS:
 		return
 	var aimed := loc
 	if target.is_part_destroyed(loc):
 		loc = "torso"
+	if source_id >= 0 and source_id != target.id and get_unit(source_id) != null:
+		target.hit_by[source_id] = elapsed
 	var to_armour := minf(damage, target.armour[loc])
 	target.armour[loc] -= to_armour
 	var to_structure := minf(damage - to_armour, target.structure[loc])

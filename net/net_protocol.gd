@@ -19,12 +19,13 @@ extends RefCounted
 const DEFAULT_PORT := 24860
 ## UDP port the host announces itself on.
 const DISCOVERY_PORT := 24861
-## Bump when the packets change. 3: move orders carry a pace (own / together
+## Bump when the packets change. 4: weapon_fired carries the torso twist the
+## shot was fired with (the joiner's shot pose uses it). 3: move orders carry a pace (own / together
 ## walking / together running) and units carry their movement order's pace in
 ## the state. 2: a unit carries a movement order and a combat order at once
 ## (state fields 5..8), plus aim target and torso twist, hold fire; order
 ## kind cease_fire.
-const PROTOCOL := 3
+const PROTOCOL := 4
 ## No packet from the host is bigger than this.
 const MAX_PACKET := 65536
 ## No packet from the joiner is bigger than this (orders are small).
@@ -61,7 +62,7 @@ const RESULT_REASONS: Array[String] = ["side destroyed", "both sides destroyed",
 const EVENT_FIELDS := {
 	"weapon_fired": {"unit": TYPE_INT, "mount": TYPE_INT, "weapon": TYPE_STRING, "location": TYPE_STRING,
 		"target": TYPE_INT, "shots": TYPE_INT, "distance": TYPE_FLOAT, "chance": TYPE_FLOAT,
-		"travel_time": TYPE_FLOAT},
+		"travel_time": TYPE_FLOAT, "twist": TYPE_FLOAT},
 	"shot_landed": {"unit": TYPE_INT, "target": TYPE_INT, "mount": TYPE_INT, "weapon": TYPE_STRING,
 		"flight_time": TYPE_FLOAT, "damage": TYPE_FLOAT},
 	"shot_missed": {"unit": TYPE_INT, "target": TYPE_INT, "mount": TYPE_INT, "weapon": TYPE_STRING,
@@ -637,6 +638,8 @@ static func _event(v: Variant, battle: Battle) -> Dictionary:
 	if out.has("distance") and (out.distance < 0.0 or out.distance > 1.0e5):
 		return {}
 	if out.has("chance") and (out.chance < 0.0 or out.chance > 1.0):
+		return {}
+	if out.has("twist") and absf(out.twist) > Battle.TORSO_TWIST_LIMIT + 1e-6:
 		return {}
 	if out.has("damage") and (out.damage < 0.0 or out.damage > 1.0e4):
 		return {}

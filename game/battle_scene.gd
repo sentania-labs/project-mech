@@ -145,7 +145,7 @@ func start() -> void:
 		var d := MechDisplay.new()
 		units_root.add_child(d)
 		d.setup(u, runner.ground, wreck_root)
-		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0)
+		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0, runner.display_twist(u))
 		displays[u.id] = d
 		# Enemies are hidden until the player's side has spotted them, and
 		# their display withholds damage while hidden (see _process).
@@ -266,7 +266,7 @@ func _process(delta: float) -> void:
 		# Poses follow the battle state every frame. Their timers (walker,
 		# collapse) age only on the battle clock (clock_delta -> tick_clock),
 		# so they freeze while paused and run at speed_scale with the sim.
-		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0)
+		d.update_from(u, runner.display_position(u), runner.display_heading(u), 0.0, runner.display_twist(u))
 	# The follow camera is UI, not simulation: it eases on real time so it
 	# keeps panning smoothly while the battle is paused.
 	if both_auto and not runner.is_finished():

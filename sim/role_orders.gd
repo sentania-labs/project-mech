@@ -17,9 +17,10 @@ class_name RoleOrders
 ##
 ## What the orders read. Own side: everything (positions, orders, armour,
 ## heat, reloads). Enemies: only what a player can see: units the side has
-## spotted, their position, heading and speed, their class and roster
-## loadout, and their visible damage (a location whose armour is gone or
-## that is destroyed; a destroyed location's weapons are gone). Never exact
+## spotted, their position, heading, torso direction and speed, their class
+## and roster loadout, their visible damage (a location whose armour is gone
+## or that is destroyed; a destroyed location's weapons are gone), and which
+## of them landed a hit on one of the side's units. Never exact
 ## enemy armour, heat, reloads, orders, or shots still in flight.
 ##
 ## Range keeping (every class). R is the unit's engage range
@@ -352,9 +353,12 @@ static func _medium_plan(b: Battle, st: Dictionary, u: SimUnit, foes: Array[SimU
 
 
 ## The enemy shooting the squadmate most recently hurt (within
-## UNDER_FIRE_WINDOW): the nearest spotted enemy facing it (its torso can
-## come round onto it: Battle.in_torso_reach) with a working weapon that
-## reaches it. Null if nobody is under fire.
+## UNDER_FIRE_WINDOW). First the nearest spotted enemy that actually hit it
+## within the window (SimUnit.hit_by: the side saw the shot land); else the
+## nearest that can fire at it right now: inside its current torso cone
+## (Battle.in_torso_cone, read from the visible heading and torso), a working
+## weapon in range, and a clear line of sight. An enemy that could only
+## reach it by twisting does not count. Null if nobody is under fire.
 static func _shooter_of_hurt_ally(b: Battle, st: Dictionary, u: SimUnit, now: float) -> SimUnit:
 	var hurt: SimUnit = null
 	var latest := -INF
@@ -365,20 +369,21 @@ static func _shooter_of_hurt_ally(b: Battle, st: Dictionary, u: SimUnit, now: fl
 			hurt = a
 	if hurt == null:
 		return null
-	var best: SimUnit = null
-	var best_d := INF
+	var hitter: SimUnit = null
+	var hitter_d := INF
+	var able: SimUnit = null
+	var able_d := INF
 	for e in enemies(b, u):
-		if not reaches(e, hurt):
-			continue
-		# Facing it: its torso can come round onto it with the legs as they
-		# are (read from the visible heading only).
-		if not Battle.in_torso_reach(e, hurt.position):
-			continue
 		var d := e.position.distance_to(hurt.position)
-		if d < best_d:
-			best_d = d
-			best = e
-	return best
+		if now - float(hurt.hit_by.get(e.id, -INF)) <= UNDER_FIRE_WINDOW:
+			if d < hitter_d:
+				hitter_d = d
+				hitter = e
+			continue
+		if d < able_d and reaches(e, hurt) and Battle.in_torso_cone(e, hurt.position) and b.has_los(e, hurt):
+			able_d = d
+			able = e
+	return hitter if hitter != null else able
 
 
 ## The nearest enemy a squadmate attacks, else `fallback`.

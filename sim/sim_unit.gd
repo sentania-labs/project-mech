@@ -131,6 +131,11 @@ var aim_target: int = -1
 ## than Battle.TORSO_TWIST_LIMIT either side, and back to 0 with nothing to
 ## aim at. Weapons fire along it (Battle.torso_facing), not along the legs.
 var torso_twist := 0.0
+## Who has hit this unit: shooter unit id -> battle time (s) of its latest
+## hit that did damage. Set by Battle.damage_location when the hit names its
+## source. Host-side bookkeeping for the computer opponent ("who is shooting
+## my squadmate"); not sent to the LAN joiner, which runs no opponent.
+var hit_by: Dictionary = {}
 
 
 ## `def` must pass definition_errors(def, weapon_catalog); Battle.add_unit checks.
