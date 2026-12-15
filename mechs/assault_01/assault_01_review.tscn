@@ -4,7 +4,7 @@
 [ext_resource type="PackedScene" path="res://mechs/assault_01/assault_01.glb" id="2"]
 
 [node name="assault_01_review" instance=ExtResource("1")]
-height = 19.0
-overview_framing = 1.43
+height = 18.0
+overview_framing = 1.36
 
 [node name="Model" parent="." instance=ExtResource("2")]

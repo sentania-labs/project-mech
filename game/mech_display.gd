@@ -312,6 +312,17 @@ func ring_width() -> float:
 	return clampf(radius * 0.3, 1.2, 2.6)
 
 
+## Gap between the team ring and the selection ring outside it (m).
+const SELECTION_RING_GAP := 0.3
+
+
+## Radius the command screen's selection ring stays outside of: just past
+## the team ring, which itself grows with the footprint. Clear of the feet
+## for every class (an assault's feet stand past a fixed small ring).
+func selection_ring_clearance() -> float:
+	return radius + 2.0 + SELECTION_RING_GAP
+
+
 func _build_team_marker() -> void:
 	team_marker = MeshInstance3D.new()
 	team_marker.name = "TeamMarker"

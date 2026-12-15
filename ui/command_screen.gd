@@ -60,6 +60,19 @@ var _halt_marker_mesh: ArrayMesh = null
 var _halt_marker_material: StandardMaterial3D = null
 
 
+## Inner radius and width (m) of the selection ring at its smallest. A unit
+## that asks for more room (UnitView.get_unit_ring_clearance) gets a ring
+## whose whole mesh, inward ticks included, stays outside that radius; the
+## band widens with the ring, up to SELECTION_RING_MAX_WIDEN times.
+const SELECTION_RING_INNER := 2.85
+const SELECTION_RING_WIDTH := 0.55
+const SELECTION_RING_MAX_WIDEN := 1.8
+## The ring mesh's ticks reach this many band widths inside the band.
+const SELECTION_RING_TICK := 1.6
+## Selection ring meshes by inner radius in 5 cm steps.
+var _ring_meshes: Dictionary = {}
+
+
 func _init() -> void:
 	_build_nodes()
 
@@ -73,7 +86,7 @@ func _ready() -> void:
 func _build_nodes() -> void:
 	if _ring_mesh == null:
 		# Selection ring: cyan-teal circular annulus with ticks.
-		_ring_mesh = TacticalMeshes.create_ring_mesh(2.85, 3.40, 40, true)
+		_ring_mesh = _selection_ring_mesh(SELECTION_RING_INNER)
 		_ring_material = TacticalMeshes.create_unshaded_material(Color(0.24, 0.90, 0.88, 0.96))
 		# Move marker: warm gold diamond + vertical waypoint pin.
 		_move_marker_mesh = TacticalMeshes.create_move_marker_mesh(2.5)
@@ -531,6 +544,46 @@ func _sync_selection_rings() -> void:
 		if show_ring:
 			var pos := unit_view.get_unit_position(uid)
 			ring.position = Vector3(pos.x, pos.y + 0.06, pos.z)
+			ring.mesh = _selection_ring_mesh(selection_ring_inner(float(unit_view.get_unit_ring_clearance(uid))))
+
+
+## Band width (m) of a selection ring with inner radius `inner`.
+static func selection_ring_width(inner: float) -> float:
+	return SELECTION_RING_WIDTH * clampf(inner / SELECTION_RING_INNER, 1.0, SELECTION_RING_MAX_WIDEN)
+
+
+## Inner radius (m) of the band for a unit that must be clear of `clearance`
+## metres: the ticks, the innermost part, end just outside it.
+static func selection_ring_inner(clearance: float) -> float:
+	if clearance <= 0.0:
+		return SELECTION_RING_INNER
+	var inner := SELECTION_RING_INNER
+	# The tick length grows with the band, so settle the two together.
+	for i in 4:
+		inner = maxf(SELECTION_RING_INNER, clearance + SELECTION_RING_TICK * selection_ring_width(inner))
+	return inner
+
+
+func _selection_ring_mesh(inner: float) -> ArrayMesh:
+	# 5 cm steps, rounded up so the ring never comes inside `inner`.
+	var key := int(ceilf(inner * 20.0 - 1e-4))
+	if not _ring_meshes.has(key):
+		var r := key / 20.0
+		_ring_meshes[key] = TacticalMeshes.create_ring_mesh(r, r + selection_ring_width(r), 40, true)
+	return _ring_meshes[key]
+
+
+## Innermost radius (m) of a unit's selection ring as drawn now, ticks
+## included (the ring mesh is centred on the unit).
+func ring_clear_radius(uid) -> float:
+	if not _rings_by_unit.has(uid):
+		return 0.0
+	var mesh := (_rings_by_unit[uid] as MeshInstance3D).mesh
+	var lowest := INF
+	var arrays := mesh.surface_get_arrays(0)
+	for v in arrays[Mesh.ARRAY_VERTEX]:
+		lowest = minf(lowest, Vector2(v.x, v.z).length())
+	return lowest
 
 
 func is_ring_visible(uid) -> bool:

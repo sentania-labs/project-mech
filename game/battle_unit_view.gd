@@ -11,6 +11,8 @@ var runner: BattleRunner
 var player_side := 1
 ## Optional: unit id -> measured model height (set by the display).
 var heights: Dictionary = {}
+## unit id -> selection ring clearance (m), from MechDisplay.selection_ring_clearance.
+var ring_clearances: Dictionary = {}
 
 
 func _init(battle_runner: BattleRunner, side: int) -> void:
@@ -84,6 +86,10 @@ func get_unit_height(unit_id) -> float:
 	if heights.has(unit_id):
 		return heights[unit_id]
 	return CLASS_HEIGHT.get(get_unit_class(unit_id), 10.0)
+
+
+func get_unit_ring_clearance(unit_id) -> float:
+	return float(ring_clearances.get(unit_id, 0.0))
 
 
 func has_ground_height() -> bool:
