@@ -38,7 +38,14 @@ const COCKPIT_HEIGHT_FRACTION := 0.8
 ## real data.
 const SENSOR_RANGE := 800.0
 
-enum Order { STOP, MOVE, ATTACK }
+## The movement order. A unit holds one movement order and one combat order
+## (`order_target`) at once; neither replaces the other.
+##   NONE:   no movement order: stand (turning to face the combat target, if any).
+##   GOTO:   walk to `move_point`; the legs follow the path whatever the
+##           combat order is, and the order ends (NONE) on arrival.
+##   PURSUE: close on the combat target to engage range (an attack order
+##           given with no movement order). Ends when the target does.
+enum Move { NONE, GOTO, PURSUE }
 
 var id: int = -1
 var side: int = 0
@@ -78,9 +85,27 @@ var weapon_state: RefCounted
 var heat_level := 0
 var was_overheated := false
 
-var order: int = Order.STOP
-var order_point := Vector2.ZERO
+## Movement order (Move) and its goal. A per-order speed mode belongs next
+## to these: set by Battle.order_move with the point, read in
+## Battle._move_unit where the target speed is worked out.
+var move_order: int = Move.NONE
+var move_point := Vector2.ZERO
+## Combat order: the unit id it is ordered to attack, -1 for none. Kept
+## through movement orders; cleared by Battle.order_cease_fire, by the
+## target's destruction and by the unit's own.
 var order_target: int = -1
+## Hold fire: while true the unit fires nothing, whatever its orders (it
+## still aims). Set with Battle.order_hold_fire. The computer opponent uses
+## it to keep heat down without giving up its target or its move.
+var hold_fire := false
+## Who the upper body tracks this step: the combat target, or with a GOTO
+## and no combat order, an enemy of opportunity it can hit. -1 for none.
+## Worked out by the battle each step before firing.
+var aim_target: int = -1
+## Upper body turn against the heading (radians, + = to the left, same sense
+## as the heading). It turns toward the aim target at turn_rate, no farther
+## than Battle.FIRE_ARC either side, and back to 0 with nothing to aim at.
+var torso_twist := 0.0
 
 
 ## `def` must pass definition_errors(def, weapon_catalog); Battle.add_unit checks.
@@ -170,6 +195,12 @@ func forward() -> Vector2:
 
 func position_3d() -> Vector3:
 	return Vector3(position.x, height, position.y)
+
+func is_moving_on_order() -> bool:
+	return move_order != Move.NONE
+
+func has_target() -> bool:
+	return order_target >= 0
 
 func is_part_destroyed(loc: String) -> bool:
 	return destroyed_parts.has(loc)

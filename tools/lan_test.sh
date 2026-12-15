@@ -134,13 +134,13 @@ wait_for 40 "$H" 's["session"] == "running" and s["joiner"]' "battle running wit
 wait_for 40 "$J" 's.get("have_state") and s["link"] == "connected"' "joiner has state from the host"
 
 # 1. The order.
-wait_for 10 "$H" "s['units'][$UNIT]['order'] == 1 and abs(s['units'][$UNIT]['order_x'] - $GOAL_X) < 0.01 and abs(s['units'][$UNIT]['order_z'] - $GOAL_Z) < 0.01" \
+wait_for 10 "$H" "s['units'][$UNIT]['move'] == 1 and abs(s['units'][$UNIT]['move_x'] - $GOAL_X) < 0.01 and abs(s['units'][$UNIT]['move_z'] - $GOAL_Z) < 0.01" \
   "host applied the joiner's move order"
 start_z=$(q "$J" "s['units'][$UNIT]['z']")
-wait_for 10 "$J" "s['units'][$UNIT]['order'] == 1 and abs(s['units'][$UNIT]['order_x'] - $GOAL_X) < 0.01" \
+wait_for 10 "$J" "s['units'][$UNIT]['move'] == 1 and abs(s['units'][$UNIT]['move_x'] - $GOAL_X) < 0.01" \
   "joiner's received state shows the order"
 wait_for 10 "$J" "abs(s['units'][$UNIT]['z'] - ($start_z)) > 2.0" "joiner sees its unit moving"
-t "$H" "s['units'][0]['order'] == 0" || fail "a side one unit took an order it should not have"
+t "$H" "s['units'][0]['move'] == 0" || fail "a side one unit took an order it should not have"
 t "$J" 's["has_token"]' || fail "no session token issued"
 grep -q '^token="[0-9a-f]\{32\}"$' "$work/join.cfg" || fail "token not saved for the rejoin"
 echo "ok: token issued and saved"
@@ -158,7 +158,7 @@ run_game "$work/join2.log" --lan-join=127.0.0.1 --lan-port="$PORT" --lan-status=
   --lan-config="$work/join.cfg"
 join_pid=${pids[-1]}
 wait_for 30 "$J.2" 's.get("have_state") and s["link"] == "connected"' "rejoined joiner has the full state"
-t "$J.2" "abs(s['units'][$UNIT]['order_x'] - $GOAL_X) < 0.01" || fail "rejoined joiner's state lacks the earlier order"
+t "$J.2" "abs(s['units'][$UNIT]['move_x'] - $GOAL_X) < 0.01" || fail "rejoined joiner's state lacks the earlier order"
 wait_for 10 "$H" "s['session'] == 'running' and s['time'] > $t1 + 0.5" "battle resumed after the countdown"
 t "$J.2" 's["rejected"] == 0' || fail "joiner dropped packets as invalid"
 

@@ -40,7 +40,7 @@ static func run(seed_value: int, max_seconds: float = 120.0) -> Array:
 			fighting[3] = true
 		# A fighter left idle by its target's death takes the nearest enemy.
 		for u in b.units:
-			if fighting.has(u.id) and not u.destroyed and u.order == SimUnit.Order.STOP:
+			if fighting.has(u.id) and not u.destroyed and (u.move_order == SimUnit.Move.NONE and not u.has_target()):
 				var e := AutoOrders.nearest_enemy(b, u)
 				if e != null:
 					b.order_attack(u, e)

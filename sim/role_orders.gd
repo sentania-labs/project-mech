@@ -8,8 +8,12 @@ class_name RoleOrders
 ## Deterministic: no wall clock and no randomness, so a seed still gives the
 ## same fight through the battle's own generator. Cheap: a few scans of the
 ## unit list per unit, no pathfinding. Only the orders the battle exposes
-## are used: move, attack, stop. No move goal is ever outside the field
-## (FIELD_LIMIT), and an attack order only walks toward a unit on the field.
+## are used: move, attack, stop and cease fire. A unit holds a movement and
+## a combat order at once (sim/README.md, "Orders"), so a unit on a move
+## (a back-step, a withdrawal, keeping station) keeps its target and fires
+## on the way; engaging clears any move so the attack closes to range. No
+## move goal is ever outside the field (FIELD_LIMIT), and an attack order
+## only walks toward a unit on the field.
 ##
 ## What the orders read. Own side: everything (positions, orders, armour,
 ## heat, reloads). Enemies: only what a player can see: units the side has
@@ -51,7 +55,8 @@ class_name RoleOrders
 ##           largest in reach, and goes after lights only when nothing else
 ##           is left (a light in reach is still shot).
 ## - all     focus fire: a target a squadmate is attacking wins when it is
-##           in reach. Heat: hold fire (stop) when the salvos that can come
+##           in reach. Heat: hold fire (Battle.order_hold_fire, on a move too;
+##           an engaging unit also stands) when the salvos that can come
 ##           off reload before the next order would take heat over capacity.
 
 ## The battlefield is FIELD_LIMIT metres either side of the origin on both
@@ -132,14 +137,27 @@ static func _order_unit(b: Battle, st: Dictionary, u: SimUnit, now: float) -> vo
 	if int(us.nw) != n:
 		us.nw = n
 		us.r = u.engage_range()
+	var foes := enemies(b, u)
+	# Heat, every tick and on every path (a move fires too): hold fire while
+	# the salvos that could come off reload at the target, or with none at
+	# the nearest spotted enemy, would take heat over capacity. The flag
+	# keeps both orders; _engage also stands a hot unit still.
+	var heat_d := INF
+	var current := b.get_unit(u.order_target)
+	if current != null and not current.destroyed:
+		heat_d = u.position.distance_to(current.position)
+	elif not foes.is_empty():
+		heat_d = u.position.distance_to(foes[0].position)
+	var hot := heat_hold(u, heat_d)
+	if u.hold_fire != hot:
+		b.order_hold_fire(u, hot)
 	# A back-step under way runs to its end (arrival turns it into a stop);
 	# the cooldown counts from that end.
 	if float(us.back_until) >= 0.0:
-		if u.order == SimUnit.Order.MOVE and float(us.back_until) > now:
+		if u.move_order == SimUnit.Move.GOTO and float(us.back_until) > now:
 			return
 		us.back_until = -1.0
 		us.next_back = now + BACK_STEP_COOLDOWN
-	var foes := enemies(b, u)
 	var cls := _class_of(u)
 	if n == 0:
 		_order_disarmed(b, st, u)
@@ -148,6 +166,11 @@ static func _order_unit(b: Battle, st: Dictionary, u: SimUnit, now: float) -> vo
 		var mates := allies(b, u)
 		var anchor: Variant = _centroid(mates)
 		if anchor != null and u.position.distance_to(anchor) > REGROUP_RADIUS and u.can_move():
+			# Withdraw, firing on the way: a target it cannot hit from the
+			# route (one left behind) is dropped, so it shoots whatever it
+			# can hit as it goes (opportunity fire) instead of nothing.
+			if current != null and not b.can_hit_now(u, current):
+				b.order_cease_fire(u)
 			_move(b, u, anchor)
 			return
 	var in_reach: Array[SimUnit] = []
@@ -201,7 +224,11 @@ static func _engage(b: Battle, st: Dictionary, u: SimUnit, t: SimUnit, now: floa
 	var us := _unit_state(st, u)
 	var d := u.position.distance_to(t.position)
 	if heat_hold(u, d):
-		_stop(b, u)
+		# Hold fire and stand; the target is kept for when it cools.
+		if not u.hold_fire:
+			b.order_hold_fire(u, true)
+		if u.move_order != SimUnit.Move.NONE:
+			b.order_stop(u)
 		return
 	var r := float(us.r)
 	if d < BAND_INNER * r and now >= float(us.next_back) and u.can_move():
@@ -213,10 +240,17 @@ static func _engage(b: Battle, st: Dictionary, u: SimUnit, t: SimUnit, now: floa
 		var rate := u.mobility_speed() - maxf(closing, 0.0)
 		if gain >= BACK_STEP_MIN_GAIN and u.mobility_speed() > t.mobility_speed() and rate > 0.0 \
 				and PI / u.mobility_turn_rate() + gain / rate <= BACK_STEP_BUDGET:
+			# The move keeps the combat order: it fires at `t` as it backs off.
 			b.order_move(u, p)
+			if u.order_target != t.id:
+				b.order_attack(u, t)
 			us.back_until = now + BACK_STEP_BUDGET
 			return
-	if u.order != SimUnit.Order.ATTACK or u.order_target != t.id:
+	# Engage: attack with no move, so it closes to R (an attack order keeps a
+	# move, which here would walk on past the fight).
+	if u.move_order != SimUnit.Move.PURSUE or u.order_target != t.id:
+		if u.move_order == SimUnit.Move.GOTO:
+			b.order_stop(u)
 		b.order_attack(u, t)
 
 
@@ -233,7 +267,7 @@ static func _pick_in_reach(b: Battle, st: Dictionary, u: SimUnit, in_reach: Arra
 	for e in in_reach:
 		var d := u.position.distance_to(e.position)
 		var score := FOCUS_SCORE * _attackers(b, u, e) - 0.1 * d
-		if u.order == SimUnit.Order.ATTACK and u.order_target == e.id:
+		if u.order_target == e.id:
 			score += 20.0
 		var heavier := maxi(0, _rank(e) - _rank(u))
 		match cls:
@@ -294,14 +328,14 @@ static func _medium_plan(b: Battle, st: Dictionary, u: SimUnit, foes: Array[SimU
 	var joined: SimUnit = null
 	var most := 0
 	for a in big:
-		if a.order != SimUnit.Order.ATTACK:
+		if not a.has_target():
 			continue
 		var t := b.get_unit(a.order_target)
 		if t == null or t.destroyed or not foes.has(t):
 			continue
 		var c := 0
 		for a2 in big:
-			if a2.order == SimUnit.Order.ATTACK and a2.order_target == t.id:
+			if a2.order_target == t.id:
 				c += 1
 		if c > most:
 			most = c
@@ -509,7 +543,7 @@ static func _attackers(b: Battle, u: SimUnit, e: SimUnit) -> int:
 	var n := 0
 	for a in b.units:
 		if a != u and not a.destroyed and a.side == u.side \
-				and a.order == SimUnit.Order.ATTACK and a.order_target == e.id:
+				and a.order_target == e.id:
 			n += 1
 	return n
 
@@ -544,20 +578,24 @@ static func _clamp(p: Vector2) -> Vector2:
 ## GOAL_SLACK of it.
 static func _move(b: Battle, u: SimUnit, p: Vector2) -> void:
 	p = _clamp(p)
-	if u.order == SimUnit.Order.MOVE and u.order_point.distance_to(p) <= GOAL_SLACK:
+	if u.move_order == SimUnit.Move.GOTO and u.move_point.distance_to(p) <= GOAL_SLACK:
 		return
 	# Standing within the slack of the goal: inside the band, no move.
-	if u.order == SimUnit.Order.STOP and u.position.distance_to(p) <= GOAL_SLACK:
+	if u.move_order == SimUnit.Move.NONE and u.position.distance_to(p) <= GOAL_SLACK:
 		return
 	if u.position.distance_to(p) <= Battle.ARRIVE_RADIUS:
-		_stop(b, u)
+		if u.move_order != SimUnit.Move.NONE:
+			b.order_stop(u)
 		return
 	b.order_move(u, p)
 
 
+## Stand and hold fire: clear both the movement and the combat order.
 static func _stop(b: Battle, u: SimUnit) -> void:
-	if u.order != SimUnit.Order.STOP:
+	if u.move_order != SimUnit.Move.NONE:
 		b.order_stop(u)
+	if u.has_target():
+		b.order_cease_fire(u)
 
 
 static func _centroid(list: Array) -> Variant:

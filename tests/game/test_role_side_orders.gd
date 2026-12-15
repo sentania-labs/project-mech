@@ -44,13 +44,13 @@ func test_single_player_opponent_is_role_orders() -> void:
 		for k in game.units.size():
 			var g := game.units[k]
 			var r := role.units[k]
-			if g.order != r.order or g.order_target != r.order_target \
+			if g.move_order != r.move_order or g.order_target != r.order_target \
 					or g.position.distance_to(r.position) > 1e-6:
 				same = false
 			if g.side == 2 and g.position.distance_to(old.units[k].position) > 1.0:
 				differs_from_old = true
 			if g.side == 1:
-				check_eq(g.order, SimUnit.Order.STOP, "the player's side gets no orders")
+				check(g.move_order == SimUnit.Move.NONE and not g.has_target(), "the player's side gets no orders")
 	check(same, "the opponent's orders and moves match RoleOrders step for step")
 	check(differs_from_old, "and differ from the nearest-enemy rule")
 	scene.get_parent().remove_child(scene)
@@ -64,5 +64,5 @@ static func _nearest_enemy_orders(b: Battle, side: int) -> void:
 		if u.destroyed or u.side != side:
 			continue
 		var e := AutoOrders.nearest_enemy(b, u)
-		if e != null and (u.order != SimUnit.Order.ATTACK or u.order_target != e.id):
+		if e != null and (not u.has_target() or u.order_target != e.id):
 			b.order_attack(u, e)

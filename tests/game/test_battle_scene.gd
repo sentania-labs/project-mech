@@ -92,7 +92,7 @@ func test_move_order_from_sink_moves_unit() -> void:
 	var start := u.position
 	var goal := start + Vector2(-60.0, 0.0)
 	scene.sink.move([uid], Vector3(goal.x, 0.0, goal.y))
-	check_eq(u.order, SimUnit.Order.MOVE, "order reached the battle")
+	check_eq(u.move_order, SimUnit.Move.GOTO, "order reached the battle")
 	_play(scene, 5.0)
 	check(u.position.distance_to(goal) < start.distance_to(goal) - 20.0,
 		"unit moved toward goal: %s -> %s" % [start, u.position])
@@ -102,9 +102,9 @@ func test_move_order_from_sink_moves_unit() -> void:
 		if e.side != scene.player_side:
 			enemy = e
 			break
-	var before := enemy.order_point
+	var before := enemy.move_point
 	scene.sink.move([enemy.id], Vector3(0, 0, 0))
-	check(enemy.order != SimUnit.Order.MOVE or enemy.order_point == before, "enemy ignored")
+	check(enemy.move_order != SimUnit.Move.GOTO or enemy.move_point == before, "enemy ignored")
 	_free(scene)
 
 

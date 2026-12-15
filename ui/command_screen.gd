@@ -11,7 +11,11 @@ extends Node3D
 ## - Mouse wheel: zoom camera within limits
 ## - Left-click / Shift+Left-click / Drag box / Keys 1-4: select squad members
 ## - Right-click ground: move order; Right-click enemy: attack order
-## - X key or HALT [X] button: halt selected squad members
+## - X key or HALT [X] button: halt selected squad members (movement only;
+##   they keep their targets). X again on the same selection, or X when no
+##   selected member is moving on an order, sends cease fire instead. The
+##   screen decides which of the two orders to send and says which; the
+##   battle (or the LAN host) does exactly that order.
 
 signal selection_changed(selected_ids: Array)
 signal unit_focus_requested(unit_id)
@@ -40,6 +44,9 @@ var ground_y := 0.0
 var ground_collision_mask := 1
 
 var _selected_ids: Array = []
+## The selection the last halt went to, until any other order is given: X
+## again on it ceases fire.
+var _halted_ids: Array = []
 var _unit_visuals: Dictionary = {}
 var _rings_root: Node3D = null
 var _rings_by_unit: Dictionary = {}
@@ -352,6 +359,7 @@ func _handle_right_click(screen_pos: Vector2) -> bool:
 		if not occluded:
 			if command_sink != null:
 				command_sink.attack(_selected_ids.duplicate(), enemy_id)
+				order_given()
 			_spawn_order_marker("attack", unit_view.get_unit_position(enemy_id))
 			if command_bar != null:
 				command_bar.set_last_order_text("ORDER: ATTACK %s" % unit_view.get_unit_name(enemy_id))
@@ -361,6 +369,7 @@ func _handle_right_click(screen_pos: Vector2) -> bool:
 	if ground_hit is Vector3:
 		if command_sink != null:
 			command_sink.move(_selected_ids.duplicate(), ground_hit)
+			order_given()
 		_spawn_order_marker("move", ground_hit)
 		if command_bar != null:
 			command_bar.set_last_order_text("ORDER: MOVE (%.0f, %.0f)" % [ground_hit.x, ground_hit.z])
@@ -373,13 +382,41 @@ func issue_stop_order() -> void:
 	_prune_invalid_selection()
 	if _selected_ids.is_empty() or command_sink == null:
 		return
-	if command_sink != null:
-		command_sink.stop(_selected_ids.duplicate())
+	# Halt, or cease fire: a second X on the halted selection, or X with no
+	# selected member moving on an order. Two distinct orders, so what the
+	# bar says is what the battle does.
+	var ids := _selected_ids.duplicate()
+	var cease := _same_ids(ids, _halted_ids)
+	if not cease and unit_view != null:
+		cease = true
+		for uid in ids:
+			if unit_view.has_move_order(uid):
+				cease = false
+	if cease:
+		command_sink.cease_fire(ids)
+		_halted_ids = []
+	else:
+		command_sink.stop(ids)
+		_halted_ids = ids
 	if unit_view != null:
-		for uid in _selected_ids:
+		for uid in ids:
 			_spawn_order_marker("stop", unit_view.get_unit_position(uid))
 	if command_bar != null:
-		command_bar.set_last_order_text("ORDER: HALT")
+		command_bar.set_last_order_text("ORDER: CEASE FIRE" if cease else "ORDER: HALT")
+
+
+## A move or attack was given (here or from the minimap): the next X halts.
+func order_given() -> void:
+	_halted_ids = []
+
+
+static func _same_ids(a: Array, b: Array) -> bool:
+	if a.is_empty() or a.size() != b.size():
+		return false
+	for x in a:
+		if x not in b:
+			return false
+	return true
 
 
 func select_squad_slot(slot_one_based: int, additive: bool = false) -> void:

@@ -36,10 +36,17 @@ func setup(seed_value: int, _sides_on_auto: Array[int], ground_provider: Object 
 ## running the interpolation holds still with the battle it draws, so a
 ## paused session cannot leave the joiner's mechs walking. LanClient sets
 ## `session_open` on every session change. It starts open: the first state
-## packet only arrives while the battle runs.
+## packet only arrives while the battle runs. The display clock
+## (clock_delta: walker poses, torso aim, weapon effects, wreckage) runs on
+## the same rule, so the joiner's rigs walk and turn their torsos to the
+## host's twist as the host's do, and hold still while the session does.
 func _process(delta: float) -> void:
+	var d := 0.0
 	if session_open:
 		_since += delta
+		if has_state and not is_finished():
+			d = delta
+	clock_delta.emit(d)
 
 
 ## Never steps: the host runs the only battle.

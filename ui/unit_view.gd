@@ -115,6 +115,13 @@ func is_destroyed(_unit_id) -> bool:
 	return false
 
 
+## True while the unit has a movement order (walking to a point, or closing
+## on its target). X with none of the selection moving sends cease fire
+## instead of halt (CommandScreen.issue_stop_order).
+func has_move_order(_unit_id) -> bool:
+	return true
+
+
 func get_unit_position(_unit_id) -> Vector3:
 	return Vector3.ZERO
 

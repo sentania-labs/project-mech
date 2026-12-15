@@ -354,9 +354,9 @@ func test_battle_scene_pause_and_speed_keys() -> void:
 	var u: SimUnit = scene.runner.battle.get_unit(uid)
 	var goal := u.position + Vector2(0.0, -80.0)
 	scene.sink.move([uid], Vector3(goal.x, 0.0, goal.y))
-	check_eq(u.order, SimUnit.Order.MOVE, "order recorded while paused")
+	check_eq(u.move_order, SimUnit.Move.GOTO, "order recorded while paused")
 	scene.runner.step_once()
-	check_eq(u.order, SimUnit.Order.MOVE, "the paused step did not drop the order")
+	check_eq(u.move_order, SimUnit.Move.GOTO, "the paused step did not drop the order")
 
 	# Speed keys with Shift (plain 1/2/3 are squad selection on the command screen).
 	check(not scene.handle_key(KEY_2), "plain 2 stays squad selection")
@@ -595,12 +595,12 @@ func test_lan_minimap_order_refused_while_paused() -> void:
 	# Pause: the session gate closes.
 	scene.handle_key(KEY_SPACE)
 	check_eq(host.session.state, "paused", "session paused")
-	var before: Vector2 = host.runner.battle.get_unit(uid).order_point
+	var before: Vector2 = host.runner.battle.get_unit(uid).move_point
 	await tree.process_frame
 	scene._on_minimap_order(Vector2(123.0, -87.0))
 	var text: String = scene.command_screen.command_bar.get_last_order_text()
 	check(text.contains("REFUSED"), "the bar says the order was refused (%s)" % text)
-	check(host.runner.battle.get_unit(uid).order_point == before,
+	check(host.runner.battle.get_unit(uid).move_point == before,
 		"the unit kept its old order")
 	_free(scene)
 
@@ -796,8 +796,8 @@ func test_minimap_clicks_reach_where_the_map_shows() -> void:
 	check(text.begins_with("ORDER: MOVE"), "order confirmed (%s)" % text)
 	# The ordered point (what the sink clamped) is what the text shows.
 	var u: SimUnit = scene.runner.battle.get_unit(uid)
-	check(text.contains("%.0f, %.0f" % [u.order_point.x, u.order_point.y]),
-		"the bar shows the ordered point %s, not the raw map point (%s)" % [str(u.order_point), str(edge)])
+	check(text.contains("%.0f, %.0f" % [u.move_point.x, u.move_point.y]),
+		"the bar shows the ordered point %s, not the raw map point (%s)" % [str(u.move_point), str(edge)])
 	_free(scene)
 
 
@@ -858,8 +858,8 @@ func test_minimap_left_click_moves_camera_right_click_orders() -> void:
 	scene.command_screen.select_units([uid])
 	minimap._gui_input(_mouse_button(local, MOUSE_BUTTON_RIGHT, true))
 	var u: SimUnit = scene.runner.battle.get_unit(uid)
-	check(u.order == SimUnit.Order.MOVE and u.order_point.distance_to(target) < 2.0,
-		"right-click ordered unit %d to %s (order_point %s)" % [uid, str(target), str(u.order_point)])
+	check(u.move_order == SimUnit.Move.GOTO and u.move_point.distance_to(target) < 2.0,
+		"right-click ordered unit %d to %s (move_point %s)" % [uid, str(target), str(u.move_point)])
 
 	# Points off the map square do nothing.
 	var before_focus := Vector2(rig.position.x, rig.position.z)

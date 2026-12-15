@@ -74,8 +74,8 @@ func test_host_scene_takes_only_side_two_orders_from_joiner() -> void:
 	h.session.start(0.0)
 	h._sync_runner()
 	h._from_joiner(NetProtocol.order_move([4, 0], Vector3(10, 0, 10)))
-	check_eq(scene.runner.battle.units[4].order, SimUnit.Order.MOVE, "joiner's own unit moves")
-	check_eq(scene.runner.battle.units[0].order, SimUnit.Order.STOP, "host's unit untouched")
+	check_eq(scene.runner.battle.units[4].move_order, SimUnit.Move.GOTO, "joiner's own unit moves")
+	check(scene.runner.battle.units[0].move_order == SimUnit.Move.NONE and not scene.runner.battle.units[0].has_target(), "host's unit untouched")
 	h._from_joiner({"t": "pause"})
 	check_eq([h.session.state, h.session.by], ["paused", 2], "joiner paused")
 	h.joiner_id = 0

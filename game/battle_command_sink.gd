@@ -65,6 +65,13 @@ func attack(unit_ids: Array, target_id) -> void:
 		runner.battle.order_attack(u, target)
 
 
+## Halt: movement orders only; targets are kept.
 func stop(unit_ids: Array) -> void:
 	for u in _own_units(unit_ids):
 		runner.battle.order_stop(u)
+
+
+## Cease fire: targets only; movement orders are kept.
+func cease_fire(unit_ids: Array) -> void:
+	for u in _own_units(unit_ids):
+		runner.battle.order_cease_fire(u)

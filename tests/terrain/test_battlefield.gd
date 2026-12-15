@@ -90,7 +90,7 @@ func test_real_mech_slows_on_hill_and_in_river() -> void:
 		var slope := ground.slope_at(point.x, point.y)
 		var depth := ground.water_depth_at(point.x, point.y)
 		battle.step()
-		if unit.order == SimUnit.Order.STOP:
+		if (unit.move_order == SimUnit.Move.NONE and not unit.has_target()):
 			break
 		if depth == 0.0 and slope <= 3.0:
 			flat_speed = maxf(flat_speed, unit.speed)

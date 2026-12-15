@@ -142,12 +142,12 @@ func test_group_move_goals_stay_on_the_map() -> void:
 	scene.sink.move(ids, Vector3(490, 0, 490))
 	for uid in ids:
 		var u: SimUnit = scene.runner.battle.get_unit(uid)
-		check(absf(u.order_point.x) <= 490.0 and absf(u.order_point.y) <= 490.0,
-			"%s goal %s inside the map" % [u.definition.id, u.order_point])
+		check(absf(u.move_point.x) <= 490.0 and absf(u.move_point.y) <= 490.0,
+			"%s goal %s inside the map" % [u.definition.id, u.move_point])
 	scene.sink.move(ids, Vector3(-499, 0, 300))
 	for uid in ids:
 		var u: SimUnit = scene.runner.battle.get_unit(uid)
-		check(absf(u.order_point.x) <= 490.0, "%s goal %s inside the map" % [u.definition.id, u.order_point])
+		check(absf(u.move_point.x) <= 490.0, "%s goal %s inside the map" % [u.definition.id, u.move_point])
 	_free(scene)
 
 
@@ -190,7 +190,7 @@ func test_auto_mode_command_bar_confirms_no_orders() -> void:
 	screen.select_squad_slot(1)
 	var before: String = screen.command_bar._last_order_label.text
 	var uid: int = scene.view.get_squad_ids()[0]
-	var order_before: int = scene.runner.battle.get_unit(uid).order
+	var order_before: int = scene.runner.battle.get_unit(uid).move_order
 	var ev := InputEventMouseButton.new()
 	ev.button_index = MOUSE_BUTTON_RIGHT
 	ev.pressed = true
@@ -200,7 +200,7 @@ func test_auto_mode_command_bar_confirms_no_orders() -> void:
 	check_eq(screen.command_bar._last_order_label.text, before, "order text unchanged")
 	screen.issue_stop_order()
 	check(screen.get_active_order_markers().is_empty(), "no halt marker in auto mode")
-	check_eq(scene.runner.battle.get_unit(uid).order, order_before, "unit keeps its auto order")
+	check_eq(scene.runner.battle.get_unit(uid).move_order, order_before, "unit keeps its auto order")
 	_free(scene)
 
 

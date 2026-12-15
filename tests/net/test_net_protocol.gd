@@ -94,8 +94,8 @@ func test_applied_order_moves_only_own_units() -> void:
 	var sink := BattleCommandSink.new(r, 2)
 	var o := NetProtocol.validate_order(NetProtocol.order_move([mine[0], theirs[0]], Vector3(5, 0, 5)), r.battle, 2)
 	NetProtocol.apply_order(o, sink)
-	check_eq(r.battle.units[mine[0]].order, SimUnit.Order.MOVE, "own unit moving")
-	check_eq(r.battle.units[theirs[0]].order, SimUnit.Order.STOP, "other side untouched")
+	check_eq(r.battle.units[mine[0]].move_order, SimUnit.Move.GOTO, "own unit moving")
+	check(r.battle.units[theirs[0]].move_order == SimUnit.Move.NONE and not r.battle.units[theirs[0]].has_target(), "other side untouched")
 	r.free()
 
 
@@ -113,7 +113,10 @@ func test_state_round_trip() -> void:
 		var b := rep.battle.units[i]
 		check(a.position.distance_to(b.position) < 1e-9, "position %d" % i)
 		check(absf(a.heading - b.heading) < 1e-9, "heading %d" % i)
-		check_eq(b.order, a.order, "order %d" % i)
+		check_eq(b.move_order, a.move_order, "move order %d" % i)
+		check(b.move_point == a.move_point, "move point %d" % i)
+		check_eq(b.aim_target, a.aim_target, "aim %d" % i)
+		check(absf(b.torso_twist - a.torso_twist) < 1e-9, "twist %d" % i)
 		check_eq(b.order_target, a.order_target, "target %d" % i)
 		check_eq(b.destroyed, a.destroyed, "destroyed %d" % i)
 		check_eq(b.destroyed_parts.keys().size(), a.destroyed_parts.keys().size(), "parts lost %d" % i)

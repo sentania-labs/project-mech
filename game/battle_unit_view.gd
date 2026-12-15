@@ -72,6 +72,11 @@ func is_destroyed(unit_id) -> bool:
 	return u == null or u.destroyed
 
 
+func has_move_order(unit_id) -> bool:
+	var u := _unit(unit_id)
+	return u != null and u.is_moving_on_order()
+
+
 func get_unit_position(unit_id) -> Vector3:
 	var u := _unit(unit_id)
 	return runner.display_position(u) if u != null else Vector3.ZERO

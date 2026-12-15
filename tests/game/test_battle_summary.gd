@@ -50,17 +50,21 @@ func _run_battle(seed_value: int) -> Dictionary:
 			for side in [1, 2]:
 				SideOrders.apply(b, side)
 		b.step()
+		# Alive at a hit = its unit_destroyed event has not come yet (the
+		# events are read after the step, when the flag is already set).
+		var died := {}
 		for e in b.take_events():
 			if e.type == "hit":
 				dealt[int(e.source)] = float(dealt.get(int(e.source), 0.0)) + float(e.damage)
 				taken[int(e.unit)] = float(taken.get(int(e.unit), 0.0)) + float(e.damage)
 				var u := b.get_unit(int(e.unit))
 				if u != null:
-					if not u.destroyed:
+					if not died.has(int(e.unit)):
 						last_alive_shooter[int(e.unit)] = int(e.source)
 					if u.destroyed:
 						shot_deaths[int(e.unit)] = true
 			elif e.type == "unit_destroyed":
+				died[int(e.unit)] = true
 				if b.get_unit(int(e.unit)) != null and b.get_unit(int(e.unit)).destroyed:
 					shot_deaths[int(e.unit)] = true
 		for victim in shot_deaths.duplicate():
@@ -165,10 +169,11 @@ func test_only_the_lethal_shooter_gets_the_kill() -> void:
 		fb.damage_location(fv, "torso", 1.0, "", c.id)
 		var structure_left: float = fv.structure["torso"]
 		fb.damage_location(fv, "torso", structure_left + 1000.0, "", c.id)
+		# One step records the hits; the rest of an auto battle could give
+		# either shooter other kills, so read the credit right away.
 		var kills := {}
-		if not fresh.is_finished():
-			fresh.advance(BattleRunner.MAX_SECONDS)
-		for s in fresh.result.get("stats", []):
+		fresh.step_once()
+		for s in fresh.per_unit_stats():
 			kills[int(s.id)] = int(s.kills)
 		check_eq(kills.get(int(a.id), 0), 0, "the non-lethal shooter gets no kill")
 		check(kills.get(int(c.id), 0) >= 1, "the lethal shooter gets the kill")
