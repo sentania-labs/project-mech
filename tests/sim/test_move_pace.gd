@@ -122,6 +122,21 @@ func test_single_unit_walk_is_half_and_run_is_full() -> void:
 	check(_top_speed(run, r, 8.0) > 9.0, "and runs it")
 
 
+func test_destroyed_unit_does_not_count_towards_the_cap() -> void:
+	# A group order skips destroyed units entirely: they get no order, and
+	# they neither drag the cap down nor count towards the group.
+	var b := F.battle(1)
+	var dead := _mech(b, Vector2.ZERO, 10.0)
+	var live := _mech(b, Vector2(40, 0), 20.0)
+	dead.destroyed = true
+	b.order_move_group([dead, live], Vector2(0, -600), SimUnit.Pace.TOGETHER_RUN)
+	check_eq(dead.move_order, SimUnit.Move.NONE, "the destroyed unit gets no order")
+	check_eq(live.move_speed_cap, 20.0, "the living unit's own speed sets the cap")
+	check(live.move_single, "one receiver: a single-unit order")
+	b.order_move_group([dead, live], Vector2(0, -600), SimUnit.Pace.TOGETHER_WALK)
+	check_eq(live.move_speed_cap, 10.0, "and half of it walking")
+
+
 func test_halt_and_arrival_clear_the_cap() -> void:
 	var b := F.battle(1)
 	var a := _mech(b, Vector2.ZERO, 10.0)

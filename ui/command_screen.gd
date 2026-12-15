@@ -272,15 +272,22 @@ func handle_input(event: InputEvent) -> bool:
 						issue_stop_order()
 					return true
 				KEY_T:
-					set_pace(SimUnit.Pace.TOGETHER_WALK)
+					# The pace keys need a selection: the PACE buttons are
+					# disabled without one, and a change the bar cannot show
+					# would be feedback the player never saw.
+					if not _selected_ids.is_empty():
+						set_pace(SimUnit.Pace.TOGETHER_WALK)
 					return true
 				KEY_R:
-					# With one unit selected the running choice is own speed:
-					# one unit's run speed is its own.
-					set_pace(SimUnit.Pace.TOGETHER_RUN if _selected_ids.size() > 1 else SimUnit.Pace.OWN)
+					# Always together running, even with one unit selected:
+					# the key is the shortcut for the pace, and the next
+					# group order uses what the key says.
+					if not _selected_ids.is_empty():
+						set_pace(SimUnit.Pace.TOGETHER_RUN)
 					return true
 				KEY_F:
-					set_pace(SimUnit.Pace.OWN)
+					if not _selected_ids.is_empty():
+						set_pace(SimUnit.Pace.OWN)
 					return true
 
 	# Mouse buttons in the 3D battlefield area (above the bottom command bar).

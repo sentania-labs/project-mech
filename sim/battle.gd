@@ -155,19 +155,24 @@ func order_move_group(units: Array, point: Vector2, pace: int = SimUnit.Pace.OWN
 ## As order_move_group, with a goal per unit (`goals[i]` for `units[i]`).
 ## The cap is still the one the whole group shares.
 func order_move_group_points(units: Array, goals: Array, pace: int = SimUnit.Pace.OWN) -> void:
-	var cap := pace_cap(units, pace)
-	var n := 0
-	for u in units:
-		if owns(u) and not u.destroyed:
-			n += 1
+	# The cap is worked out from the units that actually receive the order:
+	# an already-destroyed unit is skipped entirely, so it neither drags the
+	# cap down nor counts towards the group.
+	var idx: Array = []
+	var receivers: Array = []
 	for i in units.size():
 		var u: SimUnit = units[i]
 		if owns(u) and not u.destroyed:
-			u.move_order = SimUnit.Move.GOTO
-			u.move_point = goals[i]
-			u.move_pace = pace
-			u.move_speed_cap = cap
-			u.move_single = n == 1
+			receivers.append(u)
+			idx.append(i)
+	var cap := pace_cap(receivers, pace)
+	for k in idx.size():
+		var u: SimUnit = units[idx[k]]
+		u.move_order = SimUnit.Move.GOTO
+		u.move_point = goals[idx[k]]
+		u.move_pace = pace
+		u.move_speed_cap = cap
+		u.move_single = receivers.size() == 1
 
 ## The speed cap a movement order at `pace` gives `units`: -1 for own speed
 ## (each unit runs at its own limit), otherwise the slowest unit's speed
