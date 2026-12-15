@@ -122,6 +122,37 @@ func has_move_order(_unit_id) -> bool:
 	return true
 
 
+## The pace of the unit's walk-to-point movement order (SimUnit.Pace), or -1
+## when it has no such order (idle, or closing on a combat target).
+func get_move_pace(_unit_id) -> int:
+	return -1
+
+
+## True while the unit closes on its combat target (a PURSUE order): moving,
+## but no walk-to-point pace applies.
+func is_closing_on_target(_unit_id) -> bool:
+	return false
+
+
+## True when the unit's walk order was given to it alone: the movement line
+## then reads the pace as plain Walking / Running.
+func move_order_is_single(_unit_id) -> bool:
+	return false
+
+
+## The pace's name for the unit cards' movement line and the PACE buttons.
+## -1 or any unknown value gives "".
+static func pace_name(pace: int) -> String:
+	match pace:
+		SimUnit.Pace.OWN:
+			return "Own speed"
+		SimUnit.Pace.TOGETHER_WALK:
+			return "Together, walking"
+		SimUnit.Pace.TOGETHER_RUN:
+			return "Together, running"
+	return ""
+
+
 func get_unit_position(_unit_id) -> Vector3:
 	return Vector3.ZERO
 

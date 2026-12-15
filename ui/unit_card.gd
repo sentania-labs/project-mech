@@ -139,6 +139,7 @@ var _class_pill: PanelContainer = null
 var _slot_label: Label = null
 var _name_label: Label = null
 var _class_label: Label = null
+var _movement_label: Label = null
 var _heat_title_label: Label = null
 var _overheat_label: Label = null
 var _heat_value_label: Label = null
@@ -253,6 +254,13 @@ func _build_layout() -> void:
 	divider.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	_root_vbox.add_child(divider)
 
+	# Movement line: what the unit's movement order is doing (pace, or Idle).
+	_movement_label = Label.new()
+	_movement_label.text = ""
+	_movement_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	_movement_label.add_theme_color_override("font_color", Color(0.62, 0.66, 0.70))
+	_root_vbox.add_child(_movement_label)
+
 	# Body: left paper-doll, right heat + weapons.
 	_body_hbox = HBoxContainer.new()
 	_body_hbox.size_flags_vertical = Control.SIZE_EXPAND_FILL
@@ -345,6 +353,7 @@ func apply_scale(scale_factor: float) -> void:
 	_slot_label.add_theme_font_size_override("font_size", px_12)
 	_name_label.add_theme_font_size_override("font_size", px_14)
 	_class_label.add_theme_font_size_override("font_size", px_12)
+	_movement_label.add_theme_font_size_override("font_size", px_12)
 	_heat_title_label.add_theme_font_size_override("font_size", px_12)
 	_overheat_label.add_theme_font_size_override("font_size", px_12)
 	_heat_value_label.add_theme_font_size_override("font_size", px_12)
@@ -394,6 +403,7 @@ func update_from_view(view: UnitView, uid) -> void:
 		is_overheated_state = false
 		_name_label.text = "Unassigned"
 		_class_label.text = "-"
+		_movement_label.text = ""
 		_heat_value_label.text = "0%"
 		overheat_badge.visible = false
 		heat_gauge.set_heat(0.0, false)
@@ -404,6 +414,9 @@ func update_from_view(view: UnitView, uid) -> void:
 	var dead := view.is_destroyed(uid)
 	_name_label.text = view.get_unit_name(uid)
 	_class_label.text = "DESTROYED" if dead else view.get_unit_class(uid).to_upper()
+	_movement_label.text = movement_line_text(view, uid)
+	_movement_label.add_theme_color_override("font_color",
+		Color(0.55, 0.85, 0.82) if _movement_label.text != "Idle" else Color(0.62, 0.66, 0.70))
 
 	var conds := {}
 	for loc in UnitView.LOCATIONS:
@@ -543,6 +556,24 @@ static func status_color_for(status: UnitView.WeaponStatus) -> Color:
 
 func get_unit_name_text() -> String:
 	return _name_label.text
+
+
+## The card's movement line: the walk order's pace ("Moving: Together,
+## walking"), plain Walking / Running when the order was given to the unit
+## alone, "Moving" while it closes on a target, "Idle" with no order.
+static func movement_line_text(view: UnitView, uid) -> String:
+	var pace := view.get_move_pace(uid)
+	if pace >= 0:
+		if view.move_order_is_single(uid):
+			return "Moving: Walking" if pace == SimUnit.Pace.TOGETHER_WALK else "Moving: Running"
+		return "Moving: " + UnitView.pace_name(pace)
+	if view.is_closing_on_target(uid):
+		return "Moving"
+	return "Idle"
+
+
+func get_movement_text() -> String:
+	return _movement_label.text
 
 
 func get_unit_class_text() -> String:

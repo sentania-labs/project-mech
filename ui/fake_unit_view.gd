@@ -9,6 +9,10 @@ var _squad_ids: Array = []
 var _all_ids: Array = []
 var _units: Dictionary = {}
 var _demo_goals: Dictionary = {}
+## Each demo walk goal's pace (uid -> SimUnit.Pace) and whether it was given
+## to the unit alone (uid -> bool).
+var _demo_pace: Dictionary = {}
+var _demo_single: Dictionary = {}
 var _ground_provider: Object = null
 
 
@@ -221,6 +225,23 @@ func get_unit_heading(unit_id) -> float:
 	return _units[unit_id]["heading"]
 
 
+## The demo walk goals are movement orders. Like Battle.order_stop, a unit
+## without a goal has no pace.
+func get_move_pace(unit_id) -> int:
+	if not _demo_goals.has(unit_id):
+		return -1
+	return int(_demo_pace.get(unit_id, SimUnit.Pace.OWN))
+
+
+func move_order_is_single(unit_id) -> bool:
+	return bool(_demo_single.get(unit_id, false))
+
+
+## The demo's attack orders only turn units, they never move them.
+func is_closing_on_target(_unit_id) -> bool:
+	return false
+
+
 func get_unit_height(unit_id) -> float:
 	if not _units.has(unit_id):
 		return 10.0
@@ -280,7 +301,7 @@ func set_location_condition(unit_id, location: String, condition: LocationCondit
 		if location == "head" or location == "torso":
 			_units[unit_id]["destroyed"] = true
 			_units[unit_id]["speed"] = 0.0
-			_demo_goals.erase(unit_id)
+			_clear_demo_goal(unit_id)
 			for w in _units[unit_id]["weapons"]:
 				if int(w["status"]) != WeaponStatus.DESTROYED:
 					w["status"] = WeaponStatus.DISABLED
@@ -306,7 +327,7 @@ func set_unit_position(unit_id, pos: Vector3) -> void:
 		_units[unit_id]["position"] = pos
 
 
-func apply_demo_move(unit_ids: Array, point: Vector3) -> void:
+func apply_demo_move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> void:
 	var count := unit_ids.size()
 	for i in count:
 		var uid = unit_ids[i]
@@ -316,6 +337,8 @@ func apply_demo_move(unit_ids: Array, point: Vector3) -> void:
 		var gx := point.x + spread
 		var gz := point.z
 		_demo_goals[uid] = Vector3(gx, get_ground_height(gx, gz), gz)
+		_demo_pace[uid] = pace
+		_demo_single[uid] = count == 1
 
 
 func apply_demo_attack(unit_ids: Array, target_id) -> void:
@@ -325,7 +348,7 @@ func apply_demo_attack(unit_ids: Array, target_id) -> void:
 	for uid in unit_ids:
 		if not _units.has(uid) or not is_friendly(uid) or is_destroyed(uid):
 			continue
-		_demo_goals.erase(uid)
+		_clear_demo_goal(uid)
 		var pos := get_unit_position(uid)
 		var dir := Vector2(target_pos.x - pos.x, target_pos.z - pos.z)
 		if dir.length_squared() > 1e-4:
@@ -335,7 +358,15 @@ func apply_demo_attack(unit_ids: Array, target_id) -> void:
 func apply_demo_stop(unit_ids: Array) -> void:
 	# Like Battle.order_stop: clears the movement goal; moving units brake over subsequent steps.
 	for uid in unit_ids:
-		_demo_goals.erase(uid)
+		_clear_demo_goal(uid)
+
+
+## Clears a unit's demo walk goal with its pace, like the sim clearing a
+## movement order's pace on halt or arrival.
+func _clear_demo_goal(uid) -> void:
+	_demo_goals.erase(uid)
+	_demo_pace.erase(uid)
+	_demo_single.erase(uid)
 
 
 func step_demo(dt: float) -> void:
@@ -343,7 +374,7 @@ func step_demo(dt: float) -> void:
 		return
 	for uid in _all_ids:
 		if not _units.has(uid) or is_destroyed(uid):
-			_demo_goals.erase(uid)
+			_clear_demo_goal(uid)
 			continue
 		var u: Dictionary = _units[uid]
 		var pos: Vector3 = u["position"]
@@ -357,7 +388,7 @@ func step_demo(dt: float) -> void:
 			if dist <= 0.5:
 				u["position"] = Vector3(goal.x, get_ground_height(goal.x, goal.z), goal.z)
 				u["speed"] = 0.0
-				_demo_goals.erase(uid)
+				_clear_demo_goal(uid)
 				continue
 			var dir := to_goal / dist
 			heading = atan2(-dir.x, -dir.z)
@@ -374,7 +405,7 @@ func step_demo(dt: float) -> void:
 			u["speed"] = speed
 			if next_pos.distance_to(Vector3(goal.x, next_pos.y, goal.z)) <= 0.5:
 				u["speed"] = 0.0
-				_demo_goals.erase(uid)
+				_clear_demo_goal(uid)
 		elif speed > 0.0:
 			# Braking after a stop order: decelerates at 2 * DEMO_ACCEL like Battle._move_unit.
 			speed = maxf(0.0, speed - 2.0 * DEMO_ACCEL * dt)

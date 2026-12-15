@@ -8,6 +8,9 @@ signal unit_card_selected(unit_id, additive: bool)
 ## Double-click on a card: select that unit and focus the camera on it.
 signal unit_card_focused(unit_id)
 signal stop_requested()
+## A PACE button was pressed: the pace (SimUnit.Pace) the next move order
+## should be given at.
+signal pace_requested(pace: int)
 
 const BASE_BAR_HEIGHT := 214.0
 
@@ -35,6 +38,10 @@ var map_panel: PanelContainer = null
 var map_label: Label = null
 var stop_button: Button = null
 var speed_label: Label = null
+## The three PACE buttons in order: walking [T], running [R], own speed [F].
+## Each carries its pace in meta "pace"; with one unit selected the running
+## button carries own speed and the third hides.
+var pace_buttons: Array[Button] = []
 var ui_scale := 1.0
 
 var _bg_style: StyleBoxFlat = null
@@ -42,11 +49,14 @@ var _outer_vbox: VBoxContainer = null
 var _strip_hbox: HBoxContainer = null
 var _cards_row: HBoxContainer = null
 var _title_label: Label = null
+var _pace_title_label: Label = null
 var _selection_summary: Label = null
 var _last_order_label: Label = null
 var _legend_hbox: HBoxContainer = null
 var _legend_swatches: Array[ConditionSwatch] = []
 var _legend_labels: Array[Label] = []
+var _pace_normal_style: StyleBoxFlat = null
+var _pace_selected_style: StyleBoxFlat = null
 
 
 func _init() -> void:
@@ -115,6 +125,37 @@ func _build_bar() -> void:
 	stop_button.add_theme_stylebox_override("pressed", btn_hover)
 	stop_button.pressed.connect(func() -> void: stop_requested.emit())
 	_strip_hbox.add_child(stop_button)
+
+	# PACE row: the pace the next move order is given at (keys T / R / F or
+	# these buttons). With one unit selected only Walking and Running show.
+	_pace_title_label = Label.new()
+	_pace_title_label.text = "PACE"
+	_pace_title_label.add_theme_color_override("font_color", Color(0.72, 0.78, 0.84))
+	_strip_hbox.add_child(_pace_title_label)
+
+	_pace_normal_style = StyleBoxFlat.new()
+	_pace_normal_style.bg_color = Color(0.16, 0.19, 0.23, 1.0)
+	_pace_normal_style.border_color = Color(0.36, 0.46, 0.54, 1.0)
+	_pace_normal_style.set_border_width_all(1)
+	_pace_normal_style.set_corner_radius_all(2)
+	_pace_normal_style.content_margin_left = 8.0
+	_pace_normal_style.content_margin_right = 8.0
+	_pace_normal_style.content_margin_top = 1.0
+	_pace_normal_style.content_margin_bottom = 1.0
+	# The current choice stands out the same way a selected unit card does.
+	_pace_selected_style = _pace_normal_style.duplicate()
+	_pace_selected_style.bg_color = Color(0.13, 0.18, 0.22, 0.99)
+	_pace_selected_style.border_color = Color(0.28, 0.92, 0.86, 1.0)
+	_pace_selected_style.set_border_width_all(3)
+	for i in 3:
+		var pb := Button.new()
+		pb.focus_mode = Control.FOCUS_NONE
+		pb.text = ["Together, walking [T]", "Together, running [R]", "Own speed [F]"][i]
+		pb.set_meta("pace", [SimUnit.Pace.TOGETHER_WALK, SimUnit.Pace.TOGETHER_RUN, SimUnit.Pace.OWN][i])
+		pb.pressed.connect(func() -> void: pace_requested.emit(int(pb.get_meta("pace"))))
+		_strip_hbox.add_child(pb)
+		pace_buttons.append(pb)
+		_apply_pace_button_style(pb, false)
 
 	# Current game speed (set by the host; hidden until the host sets it).
 	speed_label = Label.new()
@@ -217,6 +258,9 @@ func apply_viewport_scale(viewport_size: Vector2) -> void:
 	var px_14 := maxi(14, roundi(14.0 * ui_scale))
 
 	_title_label.add_theme_font_size_override("font_size", px_12)
+	_pace_title_label.add_theme_font_size_override("font_size", px_12)
+	for pb in pace_buttons:
+		pb.add_theme_font_size_override("font_size", px_12)
 	_selection_summary.add_theme_font_size_override("font_size", px_12)
 	stop_button.add_theme_font_size_override("font_size", px_12)
 	speed_label.add_theme_font_size_override("font_size", px_12)
@@ -235,6 +279,47 @@ func apply_viewport_scale(viewport_size: Vector2) -> void:
 func set_last_order_text(text: String) -> void:
 	if _last_order_label != null:
 		_last_order_label.text = text
+
+
+func _apply_pace_button_style(b: Button, selected: bool) -> void:
+	var st := _pace_selected_style if selected else _pace_normal_style
+	b.add_theme_stylebox_override("normal", st)
+	var hov := st.duplicate()
+	hov.bg_color = Color(hov.bg_color.r + 0.08, hov.bg_color.g + 0.08, hov.bg_color.b + 0.08, hov.bg_color.a)
+	b.add_theme_stylebox_override("hover", hov)
+	b.add_theme_stylebox_override("pressed", hov)
+	b.add_theme_stylebox_override("focus", hov)
+
+
+## Show the pace row for the current selection: highlight `pace`, the current
+## choice; with one unit selected only the two choices show (Walking [T],
+## Running [R], own speed reading as Running); with no selection all are
+## disabled. Called every refresh; does nothing when nothing changed.
+var _pace_shown := {"pace": -99, "single": false, "has": false}
+
+
+func set_pace_selection(pace: int, single: bool, has_selection: bool) -> void:
+	if pace_buttons.is_empty():
+		return
+	if _pace_shown["pace"] == pace and _pace_shown["single"] == single and _pace_shown["has"] == has_selection:
+		return
+	_pace_shown = {"pace": pace, "single": single, "has": has_selection}
+	pace_buttons[2].visible = not single
+	var texts := ["Together, walking [T]", "Together, running [R]", "Own speed [F]"]
+	if single:
+		texts = ["Walking [T]", "Running [R]", "Own speed [F]"]
+	# With one unit the running choice is own speed: one unit's run speed is
+	# its own. The pace it shows for a previous together-running choice too.
+	var paces := [SimUnit.Pace.TOGETHER_WALK,
+		SimUnit.Pace.OWN if single else SimUnit.Pace.TOGETHER_RUN, SimUnit.Pace.OWN]
+	for i in pace_buttons.size():
+		var b := pace_buttons[i]
+		var bp: int = paces[i]
+		b.text = texts[i]
+		b.set_meta("pace", bp)
+		var selected: bool = bp == pace or (single and i == 1 and pace == SimUnit.Pace.TOGETHER_RUN)
+		_apply_pace_button_style(b, selected)
+		b.disabled = not has_selection
 
 
 func get_last_order_text() -> String:

@@ -24,7 +24,7 @@ func move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> void
 	}
 	orders.append(rec)
 	if drive_demo_units and unit_view != null:
-		unit_view.apply_demo_move(unit_ids, point)
+		unit_view.apply_demo_move(unit_ids, point, pace)
 	order_issued.emit(rec)
 
 
