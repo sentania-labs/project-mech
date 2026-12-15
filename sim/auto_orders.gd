@@ -16,10 +16,10 @@ static func apply(b: Battle) -> void:
 			continue
 		var nearest := nearest_enemy(b, u)
 		if nearest == null:
-			if u.order == SimUnit.Order.ATTACK:
-				b.order_stop(u)
+			if u.has_target():
+				b.order_cease_fire(u)
 			continue
-		var current := b.get_unit(u.order_target) if u.order == SimUnit.Order.ATTACK else null
+		var current := b.get_unit(u.order_target) if u.has_target() else null
 		if current != null and not current.destroyed and current != nearest \
 				and u.position.distance_squared_to(current.position) <= u.position.distance_squared_to(nearest.position):
 			continue  # a tie

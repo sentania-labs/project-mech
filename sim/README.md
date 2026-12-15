@@ -20,7 +20,10 @@ code reads this state and the event list; it never writes them.
 var data := preload("res://data/loader.gd").load_all()
 var b := Battle.new(seed, data.weapons, my_ground)  # ground optional, flat Ground if null
 var u := b.add_unit(data.units["light_01"], 1, Vector2(x, z), heading)
-b.order_move(u, Vector2(x, z))         # or order_attack(u, target), order_stop(u)
+b.order_move(u, Vector2(x, z))         # movement order; keeps the target
+b.order_attack(u, target)              # combat order; keeps the move
+b.order_stop(u)                        # clears the move only
+b.order_cease_fire(u)                  # clears the target only
 b.step()                               # one step of Battle.DT = 1/30 s
 for e in b.take_events(): ...          # read and clear
 ```
@@ -75,15 +78,18 @@ unit with `push_error` and returns null.
   always one of them. It is recomputed as weapons are lost; with none left
   it is 0. Example: `heavy_02` closes to 210 m (rockets at their optimal,
   cannon still at full accuracy); with its rocket arm gone, 530 m.
-- An attack order walks toward the target until within engage range, then
-  stands and turns to face it. If nothing it carries can hit the target
+- An attack order given with no move order (`SimUnit.Move.PURSUE`) walks
+  toward the target until within engage range, then stands and turns to
+  face it. If nothing it carries can hit the target
   from where it stands (line of sight blocked, and no spotted indirect
   option), it walks the whole way instead of holding at engage range
   unable to shoot; the walk stops at engage range, or at the largest
   weapon minimum range when that is farther, so it never drives into a
   weapon's dead zone.
-- Each step, a unit under an attack order whose target is within
-  `Battle.FIRE_ARC` (30°) of its heading fires every mount that is working
+- Each step, a unit fires at its aim target (`unit.aim_target`: its attack
+  target, or on a move with no attack order the nearest spotted enemy it
+  can hit, an enemy of opportunity) once that is within
+  `Battle.FIRE_ARC` (30°) of its heading, at every mount that is working
   (its location not destroyed), ready (reloaded, unit not overheated, per
   `weapons/weapon_state.gd`) and in range (`min_range` to `max_range`,
   inclusive, with the same 0.001 m slack, `Battle.ENGAGE_TOLERANCE`, that
@@ -140,10 +146,22 @@ lasts about one to two and a half minutes.
 
 ## Movement
 
-- Orders: move to a point, attack a unit, stop. A move order turns into a
-  stop when the unit arrives (within 0.5 m). An attack order walks toward
-  the target until within `engage_range` (any value, even under 0.5 m),
-  then stands facing it; it becomes a stop when the target is destroyed.
+- Orders. A unit holds two independent orders at once, and giving one
+  never clears the other:
+  - Movement (`unit.move_order`, `SimUnit.Move`): `NONE` stands (turning
+    to face the attack target, if any); `GOTO` walks to `unit.move_point`
+    (`order_move`) and ends on arrival (within 0.5 m); `PURSUE` closes on
+    the attack target to `engage_range` (any value, even under 0.5 m) and
+    is what `order_attack` sets when there is no `GOTO`. `order_stop`
+    clears it. A later per-order speed mode belongs beside `move_point`.
+  - Combat (`unit.order_target`, -1 for none): set by `order_attack`,
+    cleared by `order_cease_fire` (which also ends a `PURSUE`) and when the
+    target is destroyed.
+  - On a `GOTO` the legs follow the path whatever the target; the upper
+    body turns toward the aim target (`unit.torso_twist`, at `turn_rate`,
+    no more than `FIRE_ARC` either side of the heading) and the weapons
+    fire whenever range, line of sight and arc allow. Firing never stops or
+    slows movement. A unit standing with no attack order does not fire.
 - Mechs turn at `turn_rate` and move only along their heading (no strafe,
   no reversing, no snapping to the goal). More than 45° off course they
   stop dead and turn in place. A step never carries a unit past the closest

@@ -8,18 +8,18 @@ Real-time squad command screen with an overhead 3D camera rig, unit selection, o
 - **Rotate**: `Q` / `E` or Middle-mouse drag (`Shift` + Middle-drag tilts pitch).
 - **Zoom**: Mouse wheel or `+` / `-` keys, toward the cursor, clamped between `min_zoom` and `max_zoom`; each tick multiplies the distance by `zoom_factor` so the zoom eases proportionally at any distance.
 - **Select**: Left-click unit (`Shift`+click adds/toggles), drag selection box, number keys `1`-`4`, or click squad cards. Double-click a squad card to centre the camera on that unit.
-- **Orders**: Right-click ground for `move`, right-click enemy for `attack`, `X` key or `HALT [X]` button for `stop`.
+- **Orders**: Right-click ground for `move`, right-click enemy for `attack`, `X` key or `HALT [X]` button for `stop`. A unit holds a move and a target at once: a move keeps the target (it fires on the way), an attack keeps the move. `X` halts (the target is kept); `X` again with nothing moving ceases fire.
 
 ## Interfaces for Battle Integration
 
 - `ui/command_sink.gd` (`CommandSink`): outgoing player order sink.
   - `move(unit_ids: Array, point: Vector3) -> void` (`point.x` and `point.z` are ground plane coordinates)
   - `attack(unit_ids: Array, target_id) -> void`
-  - `stop(unit_ids: Array) -> void` (replaces active order; moving units brake over subsequent simulation steps)
+  - `stop(unit_ids: Array) -> void` (clears movement orders, targets kept; moving units brake over subsequent simulation steps. When none of the units has a movement order it clears their targets instead: cease fire)
 - `ui/unit_view.gd` (`UnitView`): read-only unit state adapter read by `CommandScreen` and `CommandBar`.
   - `get_squad_ids() -> Array`, `get_all_unit_ids() -> Array`, `has_unit(unit_id) -> bool`
   - `get_unit_name(unit_id) -> String`, `get_unit_class(unit_id) -> String`
-  - `is_friendly(unit_id) -> bool`, `is_destroyed(unit_id) -> bool`
+  - `is_friendly(unit_id) -> bool`, `is_destroyed(unit_id) -> bool`, `has_move_order(unit_id) -> bool` (the command bar says HALT or CEASE FIRE from it)
   - `get_unit_position(unit_id) -> Vector3`, `get_unit_heading(unit_id) -> float`, `get_unit_height(unit_id) -> float`
   - `has_ground_height() -> bool`, `get_ground_height(x: float, z: float) -> float` (optional; `CommandScreen.set_ground_provider(ground)` also accepts any `Ground` object with `height_at(x, z)`)
   - `get_location_condition(unit_id, location: String) -> UnitView.LocationCondition` (see `UnitView.condition_from_points(...)`)

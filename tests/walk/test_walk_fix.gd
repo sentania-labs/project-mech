@@ -131,11 +131,13 @@ func _free_duel(duel: Dictionary) -> void:
 	(duel.wreck as Node).free()
 
 
-# Finding 1: the reviewer's case. The light walks (arms swinging) toward a
-# target already in range, is ordered to attack, and fires on the next step.
-# The shot must leave an aimed gun: no shoulder swing, no torso scan.
+# Finding 1: the reviewer's case. The light walks (arms swinging) with
+# nothing in reach, a target appears in range dead ahead, it is ordered to
+# attack, and fires on the next step. The shot must leave an aimed gun: no
+# shoulder swing, no torso scan. (A walking mech now fires at anything in
+# reach, so the target starts out of sensor range and is put in range.)
 func test_first_shot_leaves_an_aimed_gun() -> void:
-	var duel := _duel(Vector2(0, -280))
+	var duel := _duel(Vector2(0, -1500))
 	var b: Battle = duel.b
 	var u: SimUnit = duel.u
 	var d: MechDisplay = duel.d
@@ -143,6 +145,7 @@ func test_first_shot_leaves_an_aimed_gun() -> void:
 	for i in int(3.4 / DT):
 		_frame(duel)
 	check(absf(d.walker.arm_pitch("right")) > deg_to_rad(1.0), "set-up: the gun arm is not swinging")
+	(duel.t as SimUnit).position = u.position + Vector2(0, -280)
 	b.order_attack(u, duel.t)
 	var shots := []
 	for i in 90:

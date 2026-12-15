@@ -228,6 +228,11 @@ var _shot_deaths: Dictionary = {}
 
 
 func _record_events(events: Array[Dictionary]) -> void:
+	# Units whose unit_destroyed event has gone by in this batch. The events
+	# are read after the step, when the unit is already flagged destroyed, so
+	# "alive at this hit" comes from the event order, not the unit's flag:
+	# the lethal hit comes before its unit_destroyed event.
+	var died: Dictionary = {}
 	for e in events:
 		match String(e.get("type", "")):
 			"hit":
@@ -240,11 +245,12 @@ func _record_events(events: Array[Dictionary]) -> void:
 				e["destroyed"] = u != null and u.destroyed
 				# The shooter of the last hit while the unit lived gets the
 				# kill when the destruction came from shots (review finding 3).
-				if u != null and not u.destroyed and src >= 0:
+				if u != null and not died.has(tgt) and src >= 0:
 					_last_alive_shooter[tgt] = src
 				if u != null and u.destroyed:
 					_shot_deaths[tgt] = true
 			"unit_destroyed":
 				var vid := int(e.unit)
+				died[vid] = true
 				if battle.get_unit(vid) != null and battle.get_unit(vid).destroyed:
 					_shot_deaths[vid] = true

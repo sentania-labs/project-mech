@@ -9,7 +9,8 @@ extends Node3D
 ## pilot scans the ground; the arms swing from the shoulder in time with the
 ## opposite leg, and in the run the shoulders counter-rotate against the
 ## hips. Anything that aims the torso or an arm says so (set_torso_aiming,
-## set_arm_aiming) and that part blends back to straight ahead and holds.
+## set_arm_aiming) and that part blends to its aim (straight ahead, or for
+## the torso the yaw set_torso_aim_yaw gives) and holds.
 ## A weapon that fires calls aim_now: the firing part is brought to bear at
 ## once and held, so a shot never leaves a swinging gun. An arm that carries
 ## a weapon swings less (set_arm_swing_scale). Long frames are safe: the body
@@ -183,6 +184,8 @@ var _arm_pitch := {"left": 0.0, "right": 0.0}
 var _arm_swing_scale := {"left": 1.0, "right": 1.0}
 var _arm_hold := {"left": 0.0, "right": 0.0}
 var _torso_aiming := false
+## Where an aimed torso points (radians against the heading, + = left).
+var _torso_aim_yaw := 0.0
 var _torso_free := 1.0
 var _torso_hold := 0.0
 var _scan_rng := RandomNumberGenerator.new()
@@ -335,10 +338,19 @@ func reset_stance() -> void:
 	_pose()
 
 
-## Something (the battle display) is aiming the torso: it blends back to
-## straight ahead over the hips and holds there; no scan, no counter-turn.
+## Something (the battle display) is aiming the torso: it blends to the aim
+## yaw (set_torso_aim_yaw, straight ahead by default) over the hips and holds
+## there; no scan, no counter-turn.
 func set_torso_aiming(aiming: bool) -> void:
 	_torso_aiming = aiming
+
+
+## Where the torso points while aimed (set_torso_aiming, aim_now): radians
+## against the heading, + = to the left, the simulation's torso twist. 0
+## (the default) is straight ahead. A free torso scans as before.
+func set_torso_aim_yaw(yaw: float) -> void:
+	if is_finite(yaw):
+		_torso_aim_yaw = yaw
 
 
 ## An arm that aims or fires does not swing: it blends back to its rest pose.
@@ -360,7 +372,7 @@ func aim_now(arm_side: String = "") -> void:
 		return
 	_torso_hold = FIRE_HOLD
 	_torso_free = 0.0
-	_torso_yaw = -_hip_yaw
+	_torso_yaw = -_hip_yaw + _torso_aim_yaw
 	if arm_side in SIDES:
 		_arm_hold[arm_side] = FIRE_HOLD
 		_arm_free[arm_side] = 0.0
@@ -1029,7 +1041,7 @@ func _update_upper_body(delta: float) -> void:
 	_hip_yaw = lerpf(_hip_yaw, hip, f)
 	var free := smoothstep(0.0, 1.0, _torso_free)
 	var scan := _scan_yaw * smoothstep(0.0, 1.0, _scan_on)
-	_torso_yaw = -_hip_yaw + free * (scan - counter_rotation * _run * _hip_yaw)
+	_torso_yaw = -_hip_yaw + (1.0 - free) * _torso_aim_yaw + free * (scan - counter_rotation * _run * _hip_yaw)
 	var amp := deg_to_rad(lerpf(arm_swing_walk_deg, arm_swing_run_deg, _run)) * inv
 	for side in SIDES:
 		var opposite := "right" if side == "left" else "left"

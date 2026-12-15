@@ -130,12 +130,14 @@ static func armed_arm_sides(def: Dictionary) -> Array[String]:
 const ENGAGE_LEAD := 15.0
 
 
-## True when `u` is attacking a live target that its longest working weapon
-## reaches now or will within the aim blend: the walker should hold aim.
+## True when `u` aims at a live target (its combat target, or an enemy of
+## opportunity on the move: SimUnit.aim_target) that its longest working
+## weapon reaches now or will within the aim blend: the walker should hold
+## aim. Walking or standing makes no difference.
 static func is_engaging(b: Battle, u: SimUnit) -> bool:
-	if u.destroyed or u.order != SimUnit.Order.ATTACK:
+	if u.destroyed:
 		return false
-	var t := b.get_unit(u.order_target)
+	var t := b.get_unit(u.aim_target if u.aim_target >= 0 else u.order_target)
 	if t == null or t.destroyed:
 		return false
 	var reach := 0.0
@@ -346,10 +348,12 @@ func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) ->
 		heading = unit_heading
 		rig.rotation.y = heading
 		if walker != null and is_inside_tree():
-			# Engaging (target in range): torso and arms hold on it (the sim
-			# turns the whole unit to face it). Walking toward a far target
-			# still scans and swings.
+			# Engaging (target in range): torso and arms hold on it, the torso
+			# turned by the sim's twist (the legs keep to the path). Walking
+			# toward a far target still scans and swings.
 			walker.set_torso_aiming(engaged)
+			# The sim's upper body twist toward the target (legs follow the path).
+			walker.set_torso_aim_yaw(u.torso_twist)
 			for s in MechWalker.SIDES:
 				walker.set_arm_aiming(s, engaged)
 			walker.tick(delta)

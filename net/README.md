@@ -40,9 +40,13 @@ lost snapshot never holds up a pause or a result).
 - Orders up: the joiner's command screen calls `NetCommandSink`, which sends
   `order` packets. The host keeps only living side-two units, checks the
   point or target, and gives it through a `BattleCommandSink` for side two.
+  A unit holds a movement order and a combat order at once: `move` keeps
+  the target, `attack` keeps the move, and `stop` clears moves, or targets
+  when none of the units is moving (decided on the host, from its battle).
   Orders from either player count only while the battle runs (not paused,
   not counting down, not over). More than 20 orders a second are ignored.
-- State down: full state 10 times a second (position, heading, speed, order,
+- State down: full state 10 times a second (position, heading, speed,
+  movement order and its point, combat target, aim target and torso twist,
   armour, structure, parts lost, heat, reloads, shots in flight), plus each
   step's display events (fire, hits, misses, parts lost) with the shots fired
   that step. The joiner eases positions from where they are drawn to the new

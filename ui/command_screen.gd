@@ -11,7 +11,8 @@ extends Node3D
 ## - Mouse wheel: zoom camera within limits
 ## - Left-click / Shift+Left-click / Drag box / Keys 1-4: select squad members
 ## - Right-click ground: move order; Right-click enemy: attack order
-## - X key or HALT [X] button: halt selected squad members
+## - X key or HALT [X] button: halt selected squad members (movement only;
+##   they keep their targets). Halting again when none is moving ceases fire.
 
 signal selection_changed(selected_ids: Array)
 signal unit_focus_requested(unit_id)
@@ -360,13 +361,19 @@ func issue_stop_order() -> void:
 	_prune_invalid_selection()
 	if _selected_ids.is_empty() or command_sink == null:
 		return
+	# Read before the order lands: the sink ceases fire instead of halting
+	# when none of the selection is moving on an order.
+	var any_moving := unit_view == null
+	if unit_view != null:
+		for uid in _selected_ids:
+			any_moving = any_moving or unit_view.has_move_order(uid)
 	if command_sink != null:
 		command_sink.stop(_selected_ids.duplicate())
 	if unit_view != null:
 		for uid in _selected_ids:
 			_spawn_order_marker("stop", unit_view.get_unit_position(uid))
 	if command_bar != null:
-		command_bar.set_last_order_text("ORDER: HALT")
+		command_bar.set_last_order_text("ORDER: HALT" if any_moving else "ORDER: CEASE FIRE")
 
 
 func select_squad_slot(slot_one_based: int, additive: bool = false) -> void:

@@ -19,8 +19,9 @@ extends RefCounted
 const DEFAULT_PORT := 24860
 ## UDP port the host announces itself on.
 const DISCOVERY_PORT := 24861
-## Bump when the packets change.
-const PROTOCOL := 1
+## Bump when the packets change. 2: a unit carries a movement order and a
+## combat order at once (state fields 5..8), plus aim target and torso twist.
+const PROTOCOL := 2
 ## No packet from the host is bigger than this.
 const MAX_PACKET := 65536
 ## No packet from the joiner is bigger than this (orders are small).
@@ -67,11 +68,15 @@ const EVENT_FIELDS := {
 }
 
 ## Per unit in a state packet: one flat array, in this order.
-##   0 x, 1 z, 2 height, 3 heading, 4 speed, 5 order, 6 order_x, 7 order_z,
-##   8 order_target, 9 destroyed (0/1), 10 destroyed-parts bit mask,
-##   11 heat, 12 overheated (0/1), 13 heat_level,
-##   14..19 armour (six locations), 20..25 structure, 26.. reload per mount
-const UNIT_FIXED := 26
+##   0 x, 1 z, 2 height, 3 heading, 4 speed,
+##   5 movement order (SimUnit.Move), 6 move_x, 7 move_z,
+##   8 combat order target (-1 none), 9 destroyed (0/1),
+##   10 destroyed-parts bit mask, 11 heat, 12 overheated (0/1), 13 heat_level,
+##   14..19 armour (six locations), 20..25 structure,
+##   26 aim target (-1 none), 27 torso twist, 28.. reload per mount
+## Both orders ride in every state, so the joiner always shows what the host
+## has: a unit walking its path with a target keeps both.
+const UNIT_FIXED := 28
 ## One bit per unit per side in the state packet's "spotted" list: bit
 ## (16 * (side - 1) + unit id), so a side's set of enemy ids rides in one
 ## int. MAX_UNITS caps ids below 16.
@@ -297,6 +302,9 @@ static func validate_order(msg: Dictionary, battle: Battle, side: int) -> Dictio
 
 
 ## Give a validated order (from validate_order) to the battle through `sink`.
+## A move keeps the units' targets and an attack keeps their moves; a stop
+## clears moves, or targets when none of the units is moving (CommandSink.stop),
+## decided here on the host from its own battle.
 static func apply_order(order: Dictionary, sink: CommandSink) -> void:
 	match String(order.get("kind", "")):
 		"move":
@@ -317,12 +325,14 @@ static func encode_state(battle: Battle) -> Dictionary:
 			if u.is_part_destroyed(SimUnit.LOCATIONS[i]):
 				mask |= 1 << i
 		var a := PackedFloat64Array([u.position.x, u.position.y, u.height, u.heading, u.speed,
-			u.order, u.order_point.x, u.order_point.y, u.order_target, 1 if u.destroyed else 0, mask,
+			u.move_order, u.move_point.x, u.move_point.y, u.order_target, 1 if u.destroyed else 0, mask,
 			u.heat(), 1 if u.is_overheated() else 0, u.heat_level])
 		for loc in SimUnit.LOCATIONS:
 			a.append(u.armour[loc])
 		for loc in SimUnit.LOCATIONS:
 			a.append(u.structure[loc])
+		a.append(u.aim_target)
+		a.append(u.torso_twist)
 		var reloads: Array = u.weapon_state.get("_reloads")
 		for i in u.weapons.size():
 			a.append(float(reloads[i]) if reloads != null and i < reloads.size() else 0.0)
@@ -415,8 +425,15 @@ static func _unit_error(v: Variant, u: SimUnit, unit_count: int) -> String:
 		return "position out of range"
 	if absf(a[3]) > TAU or a[4] < 0.0 or a[4] > 1000.0:
 		return "heading or speed"
-	if a[5] not in [0.0, 1.0, 2.0] or a[8] != floorf(a[8]) or a[8] < -1.0 or a[8] >= unit_count:
+	if a[5] not in [float(SimUnit.Move.NONE), float(SimUnit.Move.GOTO), float(SimUnit.Move.PURSUE)] \
+			or a[8] != floorf(a[8]) or a[8] < -1.0 or a[8] >= unit_count:
 		return "order"
+	if a[5] == float(SimUnit.Move.PURSUE) and a[8] < 0.0:
+		return "order"
+	if a[26] != floorf(a[26]) or a[26] < -1.0 or a[26] >= unit_count:
+		return "aim"
+	if absf(a[27]) > Battle.FIRE_ARC + 1e-6:
+		return "aim"
 	if a[9] not in [0.0, 1.0] or a[12] not in [0.0, 1.0] or a[10] != floorf(a[10]) or a[10] < 0.0 or a[10] > 63.0:
 		return "flags"
 	if a[11] < 0.0 or a[11] > 1.0e6 or a[13] not in [0.0, 1.0, 2.0, 3.0]:
@@ -438,9 +455,11 @@ static func _write_unit(a: PackedFloat64Array, u: SimUnit) -> void:
 	u.height = a[2]
 	u.heading = wrapf(a[3], -PI, PI)
 	u.speed = a[4]
-	u.order = int(a[5])
-	u.order_point = Vector2(a[6], a[7])
+	u.move_order = int(a[5])
+	u.move_point = Vector2(a[6], a[7])
 	u.order_target = int(a[8])
+	u.aim_target = int(a[26])
+	u.torso_twist = a[27]
 	u.destroyed = a[9] != 0.0
 	var mask := int(a[10])
 	u.destroyed_parts.clear()

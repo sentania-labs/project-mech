@@ -64,18 +64,18 @@ func test_auto_orders_switch_to_nearest() -> void:
 	b.spotted[2] = [far.id, near.id]
 	AutoOrders.apply(b)
 	check_eq(a.order_target, near.id, "switched to the nearer enemy")
-	check_eq(a.order, SimUnit.Order.ATTACK, "attacking")
+	check(a.has_target(), "attacking")
 	# With neither enemy spotted, no auto order targets either.
 	var b2 := B.battle(1)
 	var a2 := b2.add_unit(B.unit("heavy_02"), 2, Vector2.ZERO, 0.0)
 	b2.add_unit(B.dummy(), 1, Vector2(0, -305), 0.0)
 	b2.add_unit(B.dummy(), 1, Vector2(0, -400), 0.0)
 	AutoOrders.apply(b2)
-	check_eq(a2.order, SimUnit.Order.STOP, "unspotted enemies are never targeted")
+	check(a2.move_order == SimUnit.Move.NONE and not a2.has_target(), "unspotted enemies are never targeted")
 	# Once spotted (however the spot happened), the nearer one is targeted.
 	b2.spotted[2] = [1]
 	AutoOrders.apply(b2)
-	check_eq(a2.order, SimUnit.Order.ATTACK, "spotted enemy is targeted")
+	check(a2.has_target(), "spotted enemy is targeted")
 
 
 # 4. The scripted fight keeps its pause: red-2 does not fire before its

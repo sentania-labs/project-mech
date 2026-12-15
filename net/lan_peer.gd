@@ -214,7 +214,8 @@ func _process(delta: float) -> void:
 		var units: Array = []
 		for u in runner.battle.units:
 			units.append({"id": u.id, "side": u.side, "x": u.position.x, "z": u.position.y,
-				"order": u.order, "order_x": u.order_point.x, "order_z": u.order_point.y,
+				"move": u.move_order, "move_x": u.move_point.x, "move_z": u.move_point.y,
+				"target": u.order_target,
 				"destroyed": u.destroyed})
 		s["units"] = units
 	var tmp := status_path + ".tmp"

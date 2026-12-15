@@ -40,7 +40,7 @@ func test_redirect_sideways_does_not_snap() -> void:
 		if step_move.length() > 1e-6:
 			check(step_move.normalized().dot(u.forward()) > 0.999, "moved along heading at step %d" % i)
 		last = u.position
-		if u.order == SimUnit.Order.STOP and arrived_step < 0:
+		if (u.move_order == SimUnit.Move.NONE and not u.has_target()) and arrived_step < 0:
 			arrived_step = i
 	check(arrived_step > 0, "arrives eventually")
 	check(u.position.distance_to(goal) <= Battle.ARRIVE_RADIUS, "at goal")
@@ -79,7 +79,7 @@ func test_foreign_units_are_ignored() -> void:
 	var local := b.add_unit(F.mech_def(), 2, Vector2(100, 0))           # id 1
 	check(not b.owns(foreign) and b.owns(local), "owns()")
 	b.order_attack(a, foreign)
-	check_eq(a.order, SimUnit.Order.STOP, "attack on foreign unit refused")
+	check(a.move_order == SimUnit.Move.NONE and not a.has_target(), "attack on foreign unit refused")
 	b.run(1.0)
 	check_eq(a.heading, 0.0, "did not turn toward the local id-1 unit")
 	check_eq(b.apply_hit(foreign, 10.0, Vector2(-100, -50)), "", "foreign hit refused")
@@ -101,7 +101,7 @@ func test_foreign_units_are_ignored() -> void:
 	var own_events: Array = b.events.filter(func(e): return e["type"] != "spotted")
 	check_eq(own_events.size(), 0, "no events recorded beyond spotting")
 	b.order_move(foreign, Vector2(5, 5))
-	check_eq(foreign.order, SimUnit.Order.STOP, "move on foreign unit refused")
+	check(foreign.move_order == SimUnit.Move.NONE and not foreign.has_target(), "move on foreign unit refused")
 
 # 5. An attacker closes to its engage range even when it is under the move arrival radius.
 func test_attack_closes_inside_arrive_radius() -> void:
@@ -116,7 +116,7 @@ func test_attack_closes_inside_arrive_radius() -> void:
 	check(dist <= 0.25 + Battle.ENGAGE_TOLERANCE, "closed to engage range, %f" % dist)
 	check(dist > 0.2, "did not overshoot, %f" % dist)
 	check(_moved_events(b, a.id).size() > 0, "moved")
-	check_eq(a.order, SimUnit.Order.ATTACK, "still attacking")
+	check(a.has_target(), "still attacking")
 	var n := _moved_events(b, a.id).size()
 	b.run(2.0)
 	check_eq(_moved_events(b, a.id).size(), n, "holds still once in range")

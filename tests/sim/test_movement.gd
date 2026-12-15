@@ -17,7 +17,7 @@ func test_move_order_reaches_point() -> void:
 	b.order_move(u, Vector2(40, 30))  # behind and to the right
 	b.run(20.0)
 	check(u.position.distance_to(Vector2(40, 30)) <= Battle.ARRIVE_RADIUS, "arrived, at %s" % u.position)
-	check_eq(u.order, SimUnit.Order.STOP, "order done")
+	check(u.move_order == SimUnit.Move.NONE and not u.has_target(), "order done")
 	check_eq(u.speed, 0.0, "stopped")
 	var arrived := b.events.filter(func(e): return e["type"] == "unit_arrived")
 	check_eq(arrived.size(), 1, "one arrival event")

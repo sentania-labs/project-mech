@@ -333,7 +333,7 @@ func apply_demo_attack(unit_ids: Array, target_id) -> void:
 
 
 func apply_demo_stop(unit_ids: Array) -> void:
-	# Matches Battle.order_stop: clears the move/attack goal; moving units brake over subsequent steps.
+	# Like Battle.order_stop: clears the movement goal; moving units brake over subsequent steps.
 	for uid in unit_ids:
 		_demo_goals.erase(uid)
 

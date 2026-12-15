@@ -26,7 +26,8 @@ const SLOPE_MIN_FACTOR := 0.15
 const WATER_SLOW_PER_METRE := 0.25
 const WATER_MIN_FACTOR := 0.35
 
-## A unit fires only at a target within this angle of its heading.
+## A unit fires only at a target within this angle of its heading. It is
+## also how far the upper body turns from the heading (SimUnit.torso_twist).
 const FIRE_ARC := deg_to_rad(30.0)
 ## Heat events fire when heat crosses these fractions of heat capacity.
 const HEAT_THRESHOLDS: Array[float] = [0.5, 0.75, 1.0]
@@ -115,25 +116,48 @@ func time() -> float:
 
 
 # --- orders -------------------------------------------------------------
+#
+# A unit holds two independent orders: a movement order (SimUnit.move_order)
+# and a combat order (SimUnit.order_target). Giving one never clears the
+# other. See sim/README.md, "Orders".
 
+## Movement order: walk to `point`. The combat order is kept: the legs follow
+## the path while the upper body turns to the target and fires whenever it
+## has range, line of sight and arc. With no combat order the unit fires at
+## enemies of opportunity it passes. (A later per-order speed mode is one
+## more argument here, stored on the unit beside move_point.)
 func order_move(u: SimUnit, point: Vector2) -> void:
 	if not owns(u) or u.destroyed:
 		return
-	u.order = SimUnit.Order.MOVE
-	u.order_point = point
-	u.order_target = -1
+	u.move_order = SimUnit.Move.GOTO
+	u.move_point = point
 
+## Combat order: attack `target`. A GOTO movement order is kept (the unit
+## walks its path and fires when it can). With no GOTO the unit closes on the
+## target to engage range (PURSUE), as an attack order always has.
 func order_attack(u: SimUnit, target: SimUnit) -> void:
 	if not owns(u) or not owns(target) or u.destroyed or target.destroyed or target == u:
 		return
-	u.order = SimUnit.Order.ATTACK
 	u.order_target = target.id
+	if u.move_order != SimUnit.Move.GOTO:
+		u.move_order = SimUnit.Move.PURSUE
 
+## Stop (halt): clears the movement order only. A unit with a combat target
+## stands, turns to face it and keeps firing; order_cease_fire clears that.
 func order_stop(u: SimUnit) -> void:
 	if not owns(u):
 		return
-	u.order = SimUnit.Order.STOP
+	u.move_order = SimUnit.Move.NONE
+
+## Cease fire: clears the combat order. A PURSUE (closing on that target)
+## ends with it; a GOTO is kept.
+func order_cease_fire(u: SimUnit) -> void:
+	if not owns(u):
+		return
 	u.order_target = -1
+	u.aim_target = -1
+	if u.move_order == SimUnit.Move.PURSUE:
+		u.move_order = SimUnit.Move.NONE
 
 
 # --- stepping -----------------------------------------------------------
@@ -155,6 +179,7 @@ func step(dt: float = DT) -> void:
 	# first-strike advantage; instant shots land at the end of this step.
 	for u in units:
 		if not u.destroyed:
+			_aim_unit(u, dt)
 			_fire_unit(u)
 	_land_shots()
 
@@ -182,42 +207,49 @@ func terrain_factor(p: Vector2) -> float:
 
 
 func _move_unit(u: SimUnit, dt: float) -> void:
+	_drop_dead_target(u)
 	var goal := Vector2.ZERO
 	var has_goal := false
-	# Distance short of the goal at which to stop: 0 for a move (it arrives
-	# within ARRIVE_RADIUS), engage_range for an attack.
+	# Distance short of the goal at which to stop: 0 for a GOTO (it arrives
+	# within ARRIVE_RADIUS), engage_range for a PURSUE.
 	var stop_short := 0.0
 	var face := false
 	var face_heading := u.heading
-	match u.order:
-		SimUnit.Order.MOVE:
-			goal = u.order_point
+	var t := get_unit(u.order_target)
+	match u.move_order:
+		SimUnit.Move.GOTO:
+			# The legs follow the path; the combat target only turns the
+			# upper body (_aim_unit).
+			goal = u.move_point
 			has_goal = true
-		SimUnit.Order.ATTACK:
-			var t := get_unit(u.order_target)
-			if t == null or t.destroyed:
-				order_stop(u)
-			else:
+		SimUnit.Move.PURSUE:
+			var to_t := t.position - u.position
+			if to_t.length_squared() > 1e-8:
+				face = true
+				face_heading = SimUnit.heading_toward(to_t)
+			var engage := u.engage_range()
+			var hittable := _can_fire_at(u, t)
+			if to_t.length() > engage + ENGAGE_TOLERANCE or not hittable:
+				goal = t.position
+				has_goal = true
+				# Closing to fire. Out of range: stop at the engage range,
+				# the distance the weapons are meant to fire from. In
+				# range but unable to hit (line of sight blocked, no
+				# spotted indirect option): walk the whole way, hoping to
+				# find a firing position, but never closer than the
+				# weapons' minimum range: driving into a weapon's dead
+				# zone cannot open a shot.
+				if to_t.length() > engage + ENGAGE_TOLERANCE:
+					stop_short = engage
+				else:
+					stop_short = _min_reach(u)
+		_:
+			# No movement order: stand, turning to face a combat target.
+			if t != null:
 				var to_t := t.position - u.position
 				if to_t.length_squared() > 1e-8:
 					face = true
 					face_heading = SimUnit.heading_toward(to_t)
-				var engage := u.engage_range()
-				var hittable := _can_fire_at(u, t)
-				if to_t.length() > engage + ENGAGE_TOLERANCE or not hittable:
-					goal = t.position
-					has_goal = true
-					# Closing to fire. Out of range: stop at the engage range,
-					# the distance the weapons are meant to fire from. In
-					# range but unable to hit (line of sight blocked, no
-					# spotted indirect option): walk the whole way, hoping to
-					# find a firing position, but never closer than the
-					# weapons' minimum range: driving into a weapon's dead
-					# zone cannot open a shot.
-					if to_t.length() > engage + ENGAGE_TOLERANCE:
-						stop_short = engage
-					else:
-						stop_short = _min_reach(u)
 
 	var remaining := 0.0
 	var target_speed := 0.0
@@ -225,7 +257,7 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 	if has_goal:
 		var to_goal := goal - u.position
 		remaining = to_goal.length() - stop_short
-		if u.order == SimUnit.Order.MOVE and to_goal.length() <= ARRIVE_RADIUS:
+		if u.move_order == SimUnit.Move.GOTO and to_goal.length() <= ARRIVE_RADIUS:
 			_arrive(u)
 			has_goal = false
 		elif to_goal.length_squared() > 1e-8:
@@ -256,7 +288,7 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 	var travel := u.speed * dt
 	if has_goal:
 		# Never pass the goal: no farther than the closest point along the heading
-		# (move) or than the engage range (attack). Always along the heading.
+		# (GOTO) or than the engage range (PURSUE). Always along the heading.
 		var along := (goal - u.position).dot(u.forward()) - stop_short
 		travel = clampf(travel, 0.0, maxf(along, 0.0))
 	if travel > 0.0:
@@ -266,13 +298,24 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 			"heading": u.heading, "speed": u.speed})
 	elif has_goal:
 		u.speed = 0.0
-	if has_goal and u.order == SimUnit.Order.MOVE and u.position.distance_to(goal) <= ARRIVE_RADIUS:
+	if has_goal and u.move_order == SimUnit.Move.GOTO and u.position.distance_to(goal) <= ARRIVE_RADIUS:
 		_arrive(u)
 
-func _arrive(u: SimUnit) -> void:
-	if u.order != SimUnit.Order.MOVE:
+## A combat target that is gone (destroyed, or not a unit of this battle)
+## ends the combat order, and a PURSUE with it.
+func _drop_dead_target(u: SimUnit) -> void:
+	if u.order_target < 0:
+		if u.move_order == SimUnit.Move.PURSUE:
+			u.move_order = SimUnit.Move.NONE
 		return
-	u.order = SimUnit.Order.STOP
+	var t := get_unit(u.order_target)
+	if t == null or t.destroyed:
+		order_cease_fire(u)
+
+func _arrive(u: SimUnit) -> void:
+	if u.move_order != SimUnit.Move.GOTO:
+		return
+	u.move_order = SimUnit.Move.NONE
 	u.speed = 0.0
 	_emit({"type": "unit_arrived", "unit": u.id, "x": u.position.x, "z": u.position.y})
 
@@ -417,17 +460,54 @@ func _update_spotting() -> void:
 
 # --- firing ------------------------------------------------------------
 
-## Under an attack order, fire every working, ready mount that has the target
-## in range, once the target is inside FIRE_ARC of the heading. Direct-fire
-## weapons also need line of sight. An indirect weapon (data flag `indirect`)
-## fires at a target its side has spotted even without line of sight, but
-## only while a living unit of the side can still see it (SimUnit.SENSOR_RANGE,
-## current sight), at Accuracy.INDIRECT_PENALTY of the hit chance. A rack
-## with a clear line of sight fires directly, at full accuracy.
+## Pick what the upper body aims at this step (SimUnit.aim_target) and turn
+## it (SimUnit.torso_twist). The combat target if there is one; else, under a
+## GOTO, the nearest spotted enemy it can fire at from where it stands
+## (arc, range, line of sight or spotted indirect: _can_fire_at), ties by id.
+## Standing with no combat order it aims at nothing, as before. The twist
+## turns at the unit's turn rate toward the aim bearing, no farther than
+## FIRE_ARC either side of the heading, and back to straight ahead with
+## nothing to aim at. It never moves the legs.
+func _aim_unit(u: SimUnit, dt: float) -> void:
+	_drop_dead_target(u)
+	u.aim_target = u.order_target
+	if u.aim_target < 0 and u.move_order == SimUnit.Move.GOTO:
+		u.aim_target = _opportunity_target(u)
+	var want := 0.0
+	var t := get_unit(u.aim_target)
+	if t != null:
+		var to_t := t.position - u.position
+		if to_t.length_squared() > 1e-8:
+			want = clampf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI), -FIRE_ARC, FIRE_ARC)
+	var step := u.turn_rate * dt
+	u.torso_twist = clampf(u.torso_twist + clampf(want - u.torso_twist, -step, step), -FIRE_ARC, FIRE_ARC)
+
+## The enemy a unit with no combat order fires at as it passes: spotted,
+## living, and one its weapons could hit from here (_can_fire_at). Nearest
+## first, ties by id. -1 for none.
+func _opportunity_target(u: SimUnit) -> int:
+	var best := -1
+	var best_d := INF
+	for e in units:
+		if e.destroyed or e.side == u.side or not is_spotted(u.side, e):
+			continue
+		var d := u.position.distance_squared_to(e.position)
+		if d < best_d and _can_fire_at(u, e):
+			best_d = d
+			best = e.id
+	return best
+
+## Fire every working, ready mount that has the aim target (_aim_unit: the
+## combat target, or an enemy of opportunity on the move) in range, once the
+## target is inside FIRE_ARC of the heading. Movement never waits for this
+## and firing never slows it. Direct-fire weapons also need line of sight.
+## An indirect weapon (data flag `indirect`) fires at a target its side has
+## spotted even without line of sight, but only while a living unit of the
+## side can still see it (SimUnit.SENSOR_RANGE, current sight), at
+## Accuracy.INDIRECT_PENALTY of the hit chance. A rack with a clear line of
+## sight fires directly, at full accuracy.
 func _fire_unit(u: SimUnit) -> void:
-	if u.order != SimUnit.Order.ATTACK:
-		return
-	var t := get_unit(u.order_target)
+	var t := get_unit(u.aim_target)
 	if t == null or t.destroyed:
 		return
 	var to_t := t.position - u.position
@@ -575,6 +655,8 @@ func _destroy_part(u: SimUnit, loc: String) -> void:
 		u.destroyed = true
 		u.speed = 0.0
 		order_stop(u)
+		order_cease_fire(u)
+		u.torso_twist = 0.0
 		_emit({"type": "unit_destroyed", "unit": u.id, "cause": loc})
 	elif loc in SimUnit.LEGS and u.legs_lost() == 2:
 		u.speed = 0.0
