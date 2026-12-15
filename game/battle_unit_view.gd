@@ -77,6 +77,23 @@ func has_move_order(unit_id) -> bool:
 	return u != null and u.is_moving_on_order()
 
 
+func get_move_pace(unit_id) -> int:
+	var u := _unit(unit_id)
+	if u == null or u.move_order != SimUnit.Move.GOTO:
+		return -1
+	return u.move_pace
+
+
+func is_closing_on_target(unit_id) -> bool:
+	var u := _unit(unit_id)
+	return u != null and u.move_order == SimUnit.Move.PURSUE
+
+
+func move_order_is_single(unit_id) -> bool:
+	var u := _unit(unit_id)
+	return u != null and u.move_single
+
+
 func get_unit_position(unit_id) -> Vector3:
 	var u := _unit(unit_id)
 	return runner.display_position(u) if u != null else Vector3.ZERO

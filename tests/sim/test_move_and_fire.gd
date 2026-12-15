@@ -329,9 +329,9 @@ class RecordingSink extends CommandSink:
 	var kinds: Array[String] = []
 	func _init(sink: CommandSink) -> void:
 		inner = sink
-	func move(ids: Array, p: Vector3) -> void:
+	func move(ids: Array, p: Vector3, pace: int = SimUnit.Pace.OWN) -> void:
 		kinds.append("move")
-		inner.move(ids, p)
+		inner.move(ids, p, pace)
 	func attack(ids: Array, t) -> void:
 		kinds.append("attack")
 		inner.attack(ids, t)

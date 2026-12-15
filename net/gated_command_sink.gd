@@ -13,9 +13,9 @@ func _init(inner_sink: CommandSink, is_open: Callable) -> void:
 	open = is_open
 
 
-func move(unit_ids: Array, point: Vector3) -> void:
+func move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> void:
 	if open.call():
-		inner.move(unit_ids, point)
+		inner.move(unit_ids, point, pace)
 
 
 func attack(unit_ids: Array, target_id) -> void:

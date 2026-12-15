@@ -19,10 +19,12 @@ extends RefCounted
 const DEFAULT_PORT := 24860
 ## UDP port the host announces itself on.
 const DISCOVERY_PORT := 24861
-## Bump when the packets change. 2: a unit carries a movement order and a
-## combat order at once (state fields 5..8), plus aim target and torso
-## twist, hold fire; order kind cease_fire.
-const PROTOCOL := 2
+## Bump when the packets change. 3: move orders carry a pace (own / together
+## walking / together running) and units carry their movement order's pace in
+## the state. 2: a unit carries a movement order and a combat order at once
+## (state fields 5..8), plus aim target and torso twist, hold fire; order
+## kind cease_fire.
+const PROTOCOL := 3
 ## No packet from the host is bigger than this.
 const MAX_PACKET := 65536
 ## No packet from the joiner is bigger than this (orders are small).
@@ -78,10 +80,12 @@ const EVENT_FIELDS := {
 ##   10 destroyed-parts bit mask, 11 heat, 12 overheated (0/1), 13 heat_level,
 ##   14..19 armour (six locations), 20..25 structure,
 ##   26 aim target (-1 none), 27 torso twist, 28 hold fire (0/1),
-##   29.. reload per mount
+##   29 movement pace (SimUnit.Pace; own when not walking an order),
+##   30 single-unit walk order (0/1),
+##   31.. reload per mount
 ## Both orders ride in every state, so the joiner always shows what the host
 ## has: a unit walking its path with a target keeps both.
-const UNIT_FIXED := 29
+const UNIT_FIXED := 31
 ## One bit per unit per side in the state packet's "spotted" list: bit
 ## (16 * (side - 1) + unit id), so a side's set of enemy ids rides in one
 ## int. MAX_UNITS caps ids below 16.
@@ -253,8 +257,9 @@ static func hello_error(msg: Dictionary, version: String, data: String, code: St
 
 # --- orders ------------------------------------------------------------
 
-static func order_move(unit_ids: Array, point: Vector3) -> Dictionary:
-	return {"t": "order", "kind": "move", "units": unit_ids.duplicate(), "x": point.x, "z": point.z}
+static func order_move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> Dictionary:
+	return {"t": "order", "kind": "move", "units": unit_ids.duplicate(), "x": point.x, "z": point.z,
+		"pace": pace}
 
 
 static func order_attack(unit_ids: Array, target_id: int) -> Dictionary:
@@ -270,9 +275,10 @@ static func order_cease_fire(unit_ids: Array) -> Dictionary:
 
 
 ## The order in `msg` reduced to the units `side` owns and may command, as
-## {kind, units: Array[int], point: Vector3, target: int}, or {} if nothing
-## in it is valid. Units of the other side, dead units, unknown ids,
-## duplicates and non-numbers are dropped; a bad point or target drops all.
+## {kind, units: Array[int], point: Vector3, target: int, pace: int}, or {} if
+## nothing in it is valid. Units of the other side, dead units, unknown ids,
+## duplicates and non-numbers are dropped; a bad point, target or pace drops
+## all.
 static func validate_order(msg: Dictionary, battle: Battle, side: int) -> Dictionary:
 	if msg.get("t") != "order" or battle == null:
 		return {}
@@ -291,7 +297,7 @@ static func validate_order(msg: Dictionary, battle: Battle, side: int) -> Dictio
 			ids.append(v)
 	if ids.is_empty():
 		return {}
-	var out := {"kind": kind, "units": ids, "point": Vector3.ZERO, "target": -1}
+	var out := {"kind": kind, "units": ids, "point": Vector3.ZERO, "target": -1, "pace": SimUnit.Pace.OWN}
 	match kind:
 		"move":
 			var x: Variant = msg.get("x")
@@ -299,6 +305,10 @@ static func validate_order(msg: Dictionary, battle: Battle, side: int) -> Dictio
 			if not _finite(x) or not _finite(z) or absf(float(x)) > 1.0e5 or absf(float(z)) > 1.0e5:
 				return {}
 			out.point = Vector3(float(x), 0.0, float(z))
+			var pace: Variant = msg.get("pace")
+			if not pace is int or pace < 0 or pace >= SimUnit.Pace.size():
+				return {}
+			out.pace = pace
 		"attack":
 			var t: Variant = msg.get("target")
 			if not t is int:
@@ -316,7 +326,7 @@ static func validate_order(msg: Dictionary, battle: Battle, side: int) -> Dictio
 static func apply_order(order: Dictionary, sink: CommandSink) -> void:
 	match String(order.get("kind", "")):
 		"move":
-			sink.move(order.units, order.point)
+			sink.move(order.units, order.point, int(order.get("pace", SimUnit.Pace.OWN)))
 		"attack":
 			sink.attack(order.units, order.target)
 		"stop":
@@ -344,6 +354,8 @@ static func encode_state(battle: Battle) -> Dictionary:
 		a.append(u.aim_target)
 		a.append(u.torso_twist)
 		a.append(1 if u.hold_fire else 0)
+		a.append(u.move_pace)
+		a.append(1 if u.move_single else 0)
 		var reloads: Array = u.weapon_state.get("_reloads")
 		for i in u.weapons.size():
 			a.append(float(reloads[i]) if reloads != null and i < reloads.size() else 0.0)
@@ -447,6 +459,13 @@ static func _unit_error(v: Variant, u: SimUnit, unit_count: int) -> String:
 		return "aim"
 	if a[28] not in [0.0, 1.0]:
 		return "flags"
+	if a[29] != floorf(a[29]) or a[29] < 0.0 or a[29] >= float(SimUnit.Pace.size()):
+		return "pace"
+	if a[5] != float(SimUnit.Move.GOTO):
+		if a[29] != 0.0 or a[30] != 0.0:
+			return "pace"
+	if a[30] not in [0.0, 1.0]:
+		return "flags"
 	if a[9] not in [0.0, 1.0] or a[12] not in [0.0, 1.0] or a[10] != floorf(a[10]) or a[10] < 0.0 or a[10] > 63.0:
 		return "flags"
 	if a[11] < 0.0 or a[11] > 1.0e6 or a[13] not in [0.0, 1.0, 2.0, 3.0]:
@@ -474,6 +493,8 @@ static func _write_unit(a: PackedFloat64Array, u: SimUnit) -> void:
 	u.aim_target = int(a[26])
 	u.torso_twist = a[27]
 	u.hold_fire = a[28] != 0.0
+	u.move_pace = int(a[29])
+	u.move_single = a[30] != 0.0
 	u.destroyed = a[9] != 0.0
 	var mask := int(a[10])
 	u.destroyed_parts.clear()

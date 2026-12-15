@@ -125,16 +125,69 @@ func time() -> float:
 # and a combat order (SimUnit.order_target). Giving one never clears the
 # other. See sim/README.md, "Orders".
 
-## Movement order: walk to `point`. The combat order is kept: the legs follow
-## the path while the upper body turns to the target and fires whenever it
-## has range, line of sight and arc. With no combat order the unit fires at
-## enemies of opportunity it passes. (A later per-order speed mode is one
-## more argument here, stored on the unit beside move_point.)
-func order_move(u: SimUnit, point: Vector2) -> void:
+## Movement order: walk to `point` at `pace` (SimUnit.Pace, own speed by
+## default). The combat order is kept: the legs follow the path while the
+## upper body turns to the target and fires whenever it has range, line of
+## sight and arc. With no combat order the unit fires at enemies of
+## opportunity it passes. A together pace is capped for one unit's own
+## speed here; use order_move_group for a group so the cap is the slowest
+## unit's limit.
+func order_move(u: SimUnit, point: Vector2, pace: int = SimUnit.Pace.OWN) -> void:
 	if not owns(u) or u.destroyed:
 		return
 	u.move_order = SimUnit.Move.GOTO
 	u.move_point = point
+	u.move_pace = pace
+	u.move_speed_cap = pace_cap([u], pace)
+	u.move_single = true
+
+## Movement order for a whole group at one point: every unit gets the point
+## and the pace, and the together paces cap the group at the walking or
+## running speed of the slowest unit that received the order (worked out
+## now, from the receiving units' current speed limits, so leg damage lowers
+## the cap and a unit destroyed later does not change it).
+func order_move_group(units: Array, point: Vector2, pace: int = SimUnit.Pace.OWN) -> void:
+	var goals: Array = []
+	for u in units:
+		goals.append(point)
+	order_move_group_points(units, goals, pace)
+
+## As order_move_group, with a goal per unit (`goals[i]` for `units[i]`).
+## The cap is still the one the whole group shares.
+func order_move_group_points(units: Array, goals: Array, pace: int = SimUnit.Pace.OWN) -> void:
+	# The cap is worked out from the units that actually receive the order:
+	# an already-destroyed unit is skipped entirely, so it neither drags the
+	# cap down nor counts towards the group.
+	var idx: Array = []
+	var receivers: Array = []
+	for i in units.size():
+		var u: SimUnit = units[i]
+		if owns(u) and not u.destroyed:
+			receivers.append(u)
+			idx.append(i)
+	var cap := pace_cap(receivers, pace)
+	for k in idx.size():
+		var u: SimUnit = units[idx[k]]
+		u.move_order = SimUnit.Move.GOTO
+		u.move_point = goals[idx[k]]
+		u.move_pace = pace
+		u.move_speed_cap = cap
+		u.move_single = receivers.size() == 1
+
+## The speed cap a movement order at `pace` gives `units`: -1 for own speed
+## (each unit runs at its own limit), otherwise the slowest unit's speed
+## limit, scaled to walking for TOGETHER_WALK.
+static func pace_cap(units: Array, pace: int) -> float:
+	if pace == SimUnit.Pace.OWN:
+		return -1.0
+	var slowest := INF
+	for u in units:
+		slowest = minf(slowest, u.mobility_speed())
+	if slowest == INF:
+		return -1.0
+	if pace == SimUnit.Pace.TOGETHER_WALK:
+		return slowest * SimUnit.WALK_SPEED_FACTOR
+	return slowest
 
 ## Combat order: attack `target`. A GOTO movement order is kept (the unit
 ## walks its path and fires when it can). With no GOTO the unit closes on the
@@ -146,12 +199,16 @@ func order_attack(u: SimUnit, target: SimUnit) -> void:
 	if u.move_order != SimUnit.Move.GOTO:
 		u.move_order = SimUnit.Move.PURSUE
 
-## Stop (halt): clears the movement order only. A unit with a combat target
-## stands, turns to face it and keeps firing; order_cease_fire clears that.
+## Stop (halt): clears the movement order only, and with it the order's pace
+## and speed cap. A unit with a combat target stands, turns to face it and
+## keeps firing; order_cease_fire clears that.
 func order_stop(u: SimUnit) -> void:
 	if not owns(u):
 		return
 	u.move_order = SimUnit.Move.NONE
+	u.move_pace = SimUnit.Pace.OWN
+	u.move_speed_cap = -1.0
+	u.move_single = false
 
 ## Cease fire: clears the combat order. A PURSUE (closing on that target)
 ## ends with it; a GOTO is kept.
@@ -289,7 +346,13 @@ func _move_unit(u: SimUnit, dt: float) -> void:
 		return
 
 	if has_goal:
-		target_speed = u.mobility_speed() * terrain_factor(u.position) * cos(diff)
+		# A movement order's pace caps the speed: the cap is already in the
+		# unit's own speed terms (leg damage included), so terrain still
+		# scales both the cap and the unit's own limit together.
+		var limit := u.mobility_speed()
+		if u.move_order == SimUnit.Move.GOTO and u.move_speed_cap >= 0.0:
+			limit = minf(limit, u.move_speed_cap)
+		target_speed = limit * terrain_factor(u.position) * cos(diff)
 		# Ease in so we stop at the goal instead of overshooting.
 		target_speed = minf(target_speed, sqrt(2.0 * u.acceleration * maxf(remaining, 0.0)) + 0.01)
 	if u.speed < target_speed:
@@ -329,6 +392,9 @@ func _arrive(u: SimUnit) -> void:
 	if u.move_order != SimUnit.Move.GOTO:
 		return
 	u.move_order = SimUnit.Move.NONE
+	u.move_pace = SimUnit.Pace.OWN
+	u.move_speed_cap = -1.0
+	u.move_single = false
 	u.speed = 0.0
 	_emit({"type": "unit_arrived", "unit": u.id, "x": u.position.x, "z": u.position.y})
 

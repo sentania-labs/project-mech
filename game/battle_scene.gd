@@ -372,7 +372,8 @@ func _on_minimap_order(world: Vector2) -> void:
 	if not _orders_will_land():
 		command_screen.command_bar.set_last_order_text("ORDER REFUSED: battle is not running")
 		return
-	sink.move(selected, Vector3(world.x, float(runner.ground.height_at(world.x, world.y)), world.y))
+	sink.move(selected, Vector3(world.x, float(runner.ground.height_at(world.x, world.y)), world.y),
+		command_screen.pace)
 	command_screen.order_given()
 	var u: SimUnit = runner.battle.get_unit(int(selected[0]))
 	if u != null and u.move_order == SimUnit.Move.GOTO:

@@ -15,15 +15,16 @@ func _init(linked_view: FakeUnitView = null, drive_units: bool = false) -> void:
 	drive_demo_units = drive_units
 
 
-func move(unit_ids: Array, point: Vector3) -> void:
+func move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> void:
 	var rec := {
 		"type": "move",
 		"unit_ids": unit_ids.duplicate(),
 		"point": point,
+		"pace": pace,
 	}
 	orders.append(rec)
 	if drive_demo_units and unit_view != null:
-		unit_view.apply_demo_move(unit_ids, point)
+		unit_view.apply_demo_move(unit_ids, point, pace)
 	order_issued.emit(rec)
 
 

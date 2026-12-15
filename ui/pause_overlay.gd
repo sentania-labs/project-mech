@@ -9,7 +9,7 @@ extends Control
 signal toggle_requested()
 
 
-const BAR_HEIGHT_FALLBACK := 214.0
+const BAR_HEIGHT_FALLBACK := CommandBar.BASE_BAR_HEIGHT
 
 var _label: Label
 var _subtitle: Label

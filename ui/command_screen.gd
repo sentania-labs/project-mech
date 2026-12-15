@@ -11,6 +11,9 @@ extends Node3D
 ## - Mouse wheel: zoom camera within limits
 ## - Left-click / Shift+Left-click / Drag box / Keys 1-4: select squad members
 ## - Right-click ground: move order; Right-click enemy: attack order
+## - T / R / F keys or the bar's PACE row: the pace move orders are given
+##   at (together walking, together running, own speed); it stays until
+##   changed
 ## - X key or HALT [X] button: halt selected squad members (movement only;
 ##   they keep their targets). X again on the same selection, or X when no
 ##   selected member is moving on an order, sends cease fire instead. The
@@ -47,6 +50,10 @@ var _selected_ids: Array = []
 ## The selection the last halt went to, until any other order is given: X
 ## again on it ceases fire.
 var _halted_ids: Array = []
+## The pace the next move order is given at (T / R / F keys or the PACE
+## buttons). It stays until the player changes it; the default at battle
+## start is own speed, today's behaviour.
+var pace := SimUnit.Pace.OWN
 var _unit_visuals: Dictionary = {}
 var _rings_root: Node3D = null
 var _rings_by_unit: Dictionary = {}
@@ -141,6 +148,7 @@ func _build_nodes() -> void:
 		command_bar.unit_card_selected.connect(_on_unit_card_selected)
 		command_bar.unit_card_focused.connect(_on_unit_card_focused)
 		command_bar.stop_requested.connect(issue_stop_order)
+		command_bar.pace_requested.connect(set_pace)
 		hud_root.add_child(command_bar)
 		# A focused card also centres the camera here, so double-click focus
 		# works even when the host does not react to the signal.
@@ -198,6 +206,7 @@ func _process(delta: float) -> void:
 		command_bar.apply_viewport_scale(_get_viewport_size())
 		if unit_view != null:
 			command_bar.refresh(unit_view, _selected_ids)
+		_sync_pace_buttons()
 
 
 func _sync_camera_bar_exclusion() -> void:
@@ -261,6 +270,24 @@ func handle_input(event: InputEvent) -> bool:
 					_prune_invalid_selection()
 					if not _selected_ids.is_empty():
 						issue_stop_order()
+					return true
+				KEY_T:
+					# The pace keys need a selection: the PACE buttons are
+					# disabled without one, and a change the bar cannot show
+					# would be feedback the player never saw.
+					if not _selected_ids.is_empty():
+						set_pace(SimUnit.Pace.TOGETHER_WALK)
+					return true
+				KEY_R:
+					# Always together running, even with one unit selected:
+					# the key is the shortcut for the pace, and the next
+					# group order uses what the key says.
+					if not _selected_ids.is_empty():
+						set_pace(SimUnit.Pace.TOGETHER_RUN)
+					return true
+				KEY_F:
+					if not _selected_ids.is_empty():
+						set_pace(SimUnit.Pace.OWN)
 					return true
 
 	# Mouse buttons in the 3D battlefield area (above the bottom command bar).
@@ -368,7 +395,7 @@ func _handle_right_click(screen_pos: Vector2) -> bool:
 	# Otherwise right-clicking ground issues a move order.
 	if ground_hit is Vector3:
 		if command_sink != null:
-			command_sink.move(_selected_ids.duplicate(), ground_hit)
+			command_sink.move(_selected_ids.duplicate(), ground_hit, pace)
 			order_given()
 		_spawn_order_marker("move", ground_hit)
 		if command_bar != null:
@@ -408,6 +435,19 @@ func issue_stop_order() -> void:
 ## A move or attack was given (here or from the minimap): the next X halts.
 func order_given() -> void:
 	_halted_ids = []
+
+
+## Change the pace move orders are given at (T / R / F keys or the PACE
+## buttons). It stays for later orders until changed again.
+func set_pace(new_pace: int) -> void:
+	pace = new_pace
+	_sync_pace_buttons()
+
+
+## Mirror the pace state onto the bar's PACE row.
+func _sync_pace_buttons() -> void:
+	if command_bar != null:
+		command_bar.set_pace_selection(pace, _selected_ids.size() == 1, not _selected_ids.is_empty())
 
 
 static func _same_ids(a: Array, b: Array) -> bool:
@@ -539,6 +579,7 @@ func refresh_ui() -> void:
 	if command_bar != null:
 		command_bar.apply_viewport_scale(_get_viewport_size())
 		command_bar.refresh(unit_view, _selected_ids)
+		_sync_pace_buttons()
 	if help_panel != null:
 		help_panel.apply_scale(CommandBar.scale_for_viewport(_get_viewport_size()))
 
