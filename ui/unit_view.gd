@@ -128,6 +128,12 @@ func get_unit_height(_unit_id) -> float:
 	return 10.0
 
 
+## Radius (metres) the selection ring must stay outside of, so the unit's
+## feet and its own ground markings never cover it. 0 = the ring's own size.
+func get_unit_ring_clearance(_unit_id) -> float:
+	return 0.0
+
+
 ## Approximate torso/body half-width in metres for fallback picking when no 3D mesh is registered.
 func get_unit_body_radius(unit_id) -> float:
 	return clampf(get_unit_height(unit_id) * 0.13, 1.0, 2.2)

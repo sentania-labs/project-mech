@@ -28,7 +28,7 @@ const CRAWL_TURN_FACTOR := 0.5
 ## Standing height by class (metres), the same numbers the models are built
 ## at (game/battle_unit_view.gd). The cockpit sits COCKPIT_HEIGHT_FRACTION of
 ## this above the feet; the target is taken at its centre of mass, half of it.
-const CLASS_HEIGHT := {"light": 8.0, "medium": 10.5, "heavy": 14.0, "assault": 19.0}
+const CLASS_HEIGHT := {"light": 8.0, "medium": 10.5, "heavy": 14.0, "assault": 18.0}
 ## Default standing height when a definition carries no known class.
 const DEFAULT_HEIGHT := 10.0
 ## Fraction of the standing height at which the cockpit sits.

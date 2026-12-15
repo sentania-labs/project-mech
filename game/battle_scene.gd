@@ -153,6 +153,7 @@ func start() -> void:
 			d.visible = false
 			d.hidden = true
 		view.heights[u.id] = d.height
+		view.ring_clearances[u.id] = d.selection_ring_clearance()
 		command_screen.register_unit_visual(u.id, d.body)
 	effects.displays = displays
 	runner.stepped.connect(effects.on_events)
