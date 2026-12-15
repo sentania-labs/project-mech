@@ -299,7 +299,7 @@ func test_e_stop_clears_the_move_only_and_cease_fire_the_target() -> void:
 	check_eq(c.u.move_order, SimUnit.Move.GOTO, "cease fire keeps a move")
 
 
-func test_e_player_halt_then_halt_again_ceases_fire() -> void:
+func test_e_halt_and_cease_fire_are_distinct_player_orders() -> void:
 	var s := _setup(Vector2(60, -260))
 	var mate: SimUnit = s.b.add_unit(F.mech_def(), 1, Vector2(30, 0), 0.0)
 	var runner := BattleRunner.new()
@@ -315,7 +315,72 @@ func test_e_player_halt_then_halt_again_ceases_fire() -> void:
 	check(s.u.has_target() and mate.has_target(), "halt keeps the targets")
 	check(not view.has_move_order(s.u.id), "the view sees the halt")
 	sink.stop([s.u.id, mate.id])
-	check(not s.u.has_target() and not mate.has_target(), "halting again ceases fire")
+	check(s.u.has_target() and mate.has_target(), "a halt never clears a target, however often")
+	sink.move([s.u.id], Vector3(0, 0, -600))
+	sink.cease_fire([s.u.id, mate.id])
+	check(not s.u.has_target() and not mate.has_target(), "cease fire clears the targets")
+	check_eq(s.u.move_order, SimUnit.Move.GOTO, "and keeps the move")
+	runner.free()
+
+
+## Records the kind of each order and passes it to the battle.
+class RecordingSink extends CommandSink:
+	var inner: CommandSink
+	var kinds: Array[String] = []
+	func _init(sink: CommandSink) -> void:
+		inner = sink
+	func move(ids: Array, p: Vector3) -> void:
+		kinds.append("move")
+		inner.move(ids, p)
+	func attack(ids: Array, t) -> void:
+		kinds.append("attack")
+		inner.attack(ids, t)
+	func stop(ids: Array) -> void:
+		kinds.append("stop")
+		inner.stop(ids)
+	func cease_fire(ids: Array) -> void:
+		kinds.append("cease_fire")
+		inner.cease_fire(ids)
+
+
+func test_e_x_key_halts_then_ceases_fire_and_says_which() -> void:
+	var s := _setup(Vector2(60, -260))
+	var mate: SimUnit = s.b.add_unit(F.mech_def(), 1, Vector2(30, 0), 0.0)
+	var runner := BattleRunner.new()
+	runner.battle = s.b
+	runner.ground = s.b.ground
+	var sink := RecordingSink.new(BattleCommandSink.new(runner, 1))
+	var screen := CommandScreen.new()
+	(Engine.get_main_loop() as SceneTree).root.add_child(screen)
+	screen.setup(BattleUnitView.new(runner, 1), sink)
+	screen.select_units([s.u.id, mate.id])
+	sink.attack([s.u.id, mate.id], s.t.id)
+	sink.move([s.u.id], Vector3(0, 0, -600))
+	screen.order_given()
+	screen.issue_stop_order()
+	check_eq(sink.kinds.back(), "stop", "X: halt")
+	check_eq(screen.command_bar.get_last_order_text(), "ORDER: HALT", "says HALT")
+	check(s.u.has_target() and not s.u.is_moving_on_order(), "halted, target kept")
+	screen.issue_stop_order()
+	check_eq(sink.kinds.back(), "cease_fire", "X again: cease fire")
+	check_eq(screen.command_bar.get_last_order_text(), "ORDER: CEASE FIRE", "says CEASE FIRE")
+	check(not s.u.has_target() and not mate.has_target(), "targets cleared")
+	# A new order resets it: X halts first again.
+	sink.attack([s.u.id], s.t.id)
+	sink.move([s.u.id], Vector3(0, 0, -600))
+	screen.order_given()
+	screen.issue_stop_order()
+	check_eq(sink.kinds.back(), "stop", "after a new order X halts again")
+	# Nothing moving on an order: the first X ceases fire.
+	screen.select_units([mate.id])
+	sink.attack([mate.id], s.t.id)
+	sink.stop([mate.id])
+	screen.order_given()
+	screen.issue_stop_order()
+	check_eq(sink.kinds.back(), "cease_fire", "nothing moving: X ceases fire")
+	check(not mate.has_target(), "and the battle did that")
+	screen.get_parent().remove_child(screen)
+	screen.free()
 	runner.free()
 
 
@@ -351,3 +416,100 @@ func test_opponent_withdraws_firing_and_engages_without_a_stale_move() -> void:
 	RoleOrders.apply(b2, 1)
 	check_eq(heavy.move_order, SimUnit.Move.PURSUE, "the opponent's attack closes, not the old move")
 	check_eq(heavy.order_target, far.id, "on its target")
+
+
+# --- review findings -------------------------------------------------------------
+
+## A fixture mech carrying only `weapon`.
+static func _armed(weapon: String) -> Dictionary:
+	var d := F.mech_def()
+	d["weapon_mounts"] = [{"weapon_id": weapon, "location": "torso"}]
+	return d
+
+
+## Review M2: an enemy no weapon can hit (inside the rack's minimum range)
+## must not take opportunity fire from a farther one it can hit.
+func test_m2_opportunity_skips_an_enemy_no_weapon_can_hit() -> void:
+	var b := F.battle(3)
+	var u := b.add_unit(_armed("arc_rack"), 1, Vector2.ZERO, 0.0)  # 20 m minimum
+	var near := b.add_unit(_tough(F.mech_def()), 2, Vector2(0, -12), PI)
+	var far := b.add_unit(_tough(F.mech_def()), 2, Vector2(20, -150), PI)
+	b.order_move(u, Vector2(0, -600))
+	b.step()
+	check(not b.can_hit_now(u, near), "the near one is inside the minimum range")
+	check(b.can_hit_now(u, far), "the far one can be hit")
+	check_eq(u.aim_target, far.id, "aims at the one it can hit, not the nearest")
+	var fired := b.events.filter(func(e): return e.type == "weapon_fired" and e.unit == u.id)
+	check_eq(fired.size(), 1, "and fires at once")
+	check_eq(fired[0].target if not fired.is_empty() else -1, far.id, "at the far one")
+
+
+## Review L1: a crippled scout withdrawing with a stale target behind it
+## fires at an enemy it can hit on its route.
+func test_l1_withdrawal_fires_at_enemies_on_the_route() -> void:
+	var b := R.battle(5)
+	var d := R.tough(R.def_of("light", "long", 10.0))
+	d.locations.leg_left.structure = 0
+	var scout := b.add_unit(d, 1, Vector2.ZERO, 0.0)
+	b.add_unit(R.tough(R.def_of("medium", "touch", 2.0)), 1, Vector2(0, -320), 0.0)
+	var behind := b.add_unit(R.tough(R.def_of("heavy", "touch", 1.0)), 2, Vector2(0, 150), 0.0)
+	var ahead := b.add_unit(R.tough(R.def_of("heavy", "touch", 1.0)), 2, Vector2(40, -200), PI)
+	R.spot_all(b)
+	b.order_attack(scout, behind)
+	var events := []
+	R.drive(b, 5.0, 1, Callable(), events)
+	var at_ahead := events.filter(func(e): return e.type == "weapon_fired" and e.unit == scout.id \
+		and e.target == ahead.id).size()
+	check(at_ahead >= 2, "fired at the enemy on its route (%d salvos)" % at_ahead)
+	check_eq(scout.move_order, SimUnit.Move.GOTO, "still withdrawing")
+
+
+## Hold fire is a flag of its own: the unit keeps its move and its target
+## and keeps aiming, it only does not shoot. Opportunity fire is held too.
+func test_l2_hold_fire_keeps_both_orders_and_fires_nothing() -> void:
+	var s := _setup(Vector2(60, -200))
+	s.b.order_attack(s.u, s.t)
+	s.b.order_move(s.u, PATH_END)
+	s.b.order_hold_fire(s.u, true)
+	var held := _track(s.b, s.u, 3.0)
+	check_eq(held.fired.size(), 0, "holds fire")
+	check_eq(s.u.order_target, s.t.id, "keeps the target")
+	check_eq(s.u.move_order, SimUnit.Move.GOTO, "keeps the move")
+	check(s.u.torso_twist < -deg_to_rad(10.0), "keeps aiming")
+	s.b.order_hold_fire(s.u, false)
+	check(_track(s.b, s.u, 3.0).fired.size() > 0, "fires once released")
+	var o := _setup(Vector2(60, -200))
+	o.b.order_move(o.u, PATH_END)
+	o.b.order_hold_fire(o.u, true)
+	check_eq(_track(o.b, o.u, 3.0).fired.size(), 0, "no opportunity fire while holding")
+
+
+## Review L2: a hot opponent on a move (a crippled scout withdrawing past an
+## enemy it can hit) holds fire instead of shooting itself into a shutdown.
+func test_l2_hot_opponent_holds_fire_on_a_move() -> void:
+	for hot in [false, true]:
+		var b := R.battle(5)
+		var d := R.tough(R.def_of("light", "hot", 10.0))  # 60 heat a salvo
+		d.locations.leg_left.structure = 0
+		d.heat_capacity = 100.0
+		d.cooling_per_second = 0.5
+		var scout := b.add_unit(d, 1, Vector2.ZERO, 0.0)
+		b.add_unit(R.tough(R.def_of("medium", "touch", 2.0)), 1, Vector2(0, -320), 0.0)
+		b.add_unit(R.tough(R.def_of("heavy", "touch", 1.0)), 2, Vector2(40, -200), PI)
+		R.spot_all(b)
+		if hot:
+			scout.weapon_state.set("_heat", 50.0)
+		var events := []
+		var moving := [true]
+		var overheated := [false]
+		R.drive(b, 5.0, 1, func(_t):
+			moving[0] = moving[0] and scout.move_order == SimUnit.Move.GOTO
+			overheated[0] = overheated[0] or scout.is_overheated(), events)
+		var shots := R.fired(events, scout)
+		if hot:
+			check_eq(shots, 0, "a hot scout holds fire on the move")
+			check(scout.hold_fire, "holding fire")
+		else:
+			check(shots >= 1, "a cool scout fires on the same move (%d)" % shots)
+		check(not overheated[0], "never overheated (hot %s)" % hot)
+		check(moving[0], "withdrawing the whole time (hot %s)" % hot)

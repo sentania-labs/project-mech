@@ -24,6 +24,7 @@ b.order_move(u, Vector2(x, z))         # movement order; keeps the target
 b.order_attack(u, target)              # combat order; keeps the move
 b.order_stop(u)                        # clears the move only
 b.order_cease_fire(u)                  # clears the target only
+b.order_hold_fire(u, true)             # fires nothing, both orders kept
 b.step()                               # one step of Battle.DT = 1/30 s
 for e in b.take_events(): ...          # read and clear
 ```
@@ -87,8 +88,9 @@ unit with `push_error` and returns null.
   weapon minimum range when that is farther, so it never drives into a
   weapon's dead zone.
 - Each step, a unit fires at its aim target (`unit.aim_target`: its attack
-  target, or on a move with no attack order the nearest spotted enemy it
-  can hit, an enemy of opportunity) once that is within
+  target, or on a move with no attack order the nearest spotted enemy a
+  working weapon can hit right now by the rules below, `battle.can_hit_now`:
+  an enemy of opportunity) once that is within
   `Battle.FIRE_ARC` (30°) of its heading, at every mount that is working
   (its location not destroyed), ready (reloaded, unit not overheated, per
   `weapons/weapon_state.gd`) and in range (`min_range` to `max_range`,
@@ -162,6 +164,9 @@ lasts about one to two and a half minutes.
     no more than `FIRE_ARC` either side of the heading) and the weapons
     fire whenever range, line of sight and arc allow. Firing never stops or
     slows movement. A unit standing with no attack order does not fire.
+  - Hold fire (`unit.hold_fire`, `order_hold_fire`) is a flag beside the
+    two orders: the unit keeps both and keeps aiming but fires nothing,
+    opportunity fire included. The computer opponent sets it for heat.
 - Mechs turn at `turn_rate` and move only along their heading (no strafe,
   no reversing, no snapping to the goal). More than 45° off course they
   stop dead and turn in place. A step never carries a unit past the closest

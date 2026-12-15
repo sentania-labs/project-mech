@@ -19,8 +19,12 @@ func attack(_unit_ids: Array, _target_id) -> void:
 
 
 ## Halt `unit_ids`: clear their movement orders (moving units brake to rest
-## over subsequent steps) and keep their targets. When none of them has a
-## movement order, the same halt clears their targets instead (cease fire), so
-## a second halt stands the group down completely.
+## over subsequent steps). Their targets are kept: they stand and fire.
 func stop(_unit_ids: Array) -> void:
+	pass
+
+
+## Cease fire for `unit_ids`: clear their targets (a unit closing on its
+## target stops closing). Their movement orders are kept.
+func cease_fire(_unit_ids: Array) -> void:
 	pass

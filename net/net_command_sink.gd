@@ -25,6 +25,10 @@ func stop(unit_ids: Array) -> void:
 	send.call(NetProtocol.order_stop(_ids(unit_ids)))
 
 
+func cease_fire(unit_ids: Array) -> void:
+	send.call(NetProtocol.order_cease_fire(_ids(unit_ids)))
+
+
 static func _ids(unit_ids: Array) -> Array:
 	var out: Array = []
 	for v in unit_ids:

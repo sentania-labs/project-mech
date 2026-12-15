@@ -50,6 +50,15 @@ func stop(unit_ids: Array) -> void:
 	order_issued.emit(rec)
 
 
+func cease_fire(unit_ids: Array) -> void:
+	var rec := {
+		"type": "cease_fire",
+		"unit_ids": unit_ids.duplicate(),
+	}
+	orders.append(rec)
+	order_issued.emit(rec)
+
+
 func clear() -> void:
 	orders.clear()
 

@@ -29,6 +29,10 @@ const WATER_MIN_FACTOR := 0.35
 ## A unit fires only at a target within this angle of its heading. It is
 ## also how far the upper body turns from the heading (SimUnit.torso_twist).
 const FIRE_ARC := deg_to_rad(30.0)
+## How a mount can fire at a target (_shot_mode).
+const SHOT_NONE := 0
+const SHOT_DIRECT := 1
+const SHOT_INDIRECT := 2
 ## Heat events fire when heat crosses these fractions of heat capacity.
 const HEAT_THRESHOLDS: Array[float] = [0.5, 0.75, 1.0]
 
@@ -158,6 +162,15 @@ func order_cease_fire(u: SimUnit) -> void:
 	u.aim_target = -1
 	if u.move_order == SimUnit.Move.PURSUE:
 		u.move_order = SimUnit.Move.NONE
+
+
+## Hold fire (true) or free fire (false). Touches neither order: a unit
+## holding fire keeps walking, keeps its target and keeps aiming, it just
+## does not shoot. Opportunity fire is held too.
+func order_hold_fire(u: SimUnit, hold: bool) -> void:
+	if not owns(u):
+		return
+	u.hold_fire = hold
 
 
 # --- stepping -----------------------------------------------------------
@@ -483,8 +496,11 @@ func _aim_unit(u: SimUnit, dt: float) -> void:
 	u.torso_twist = clampf(u.torso_twist + clampf(want - u.torso_twist, -step, step), -FIRE_ARC, FIRE_ARC)
 
 ## The enemy a unit with no combat order fires at as it passes: spotted,
-## living, and one its weapons could hit from here (_can_fire_at). Nearest
-## first, ties by id. -1 for none.
+## living, and one a working weapon can hit from here right now
+## (can_hit_now: arc, minimum and maximum range, line of sight or a live
+## spotter, exactly as _fire_unit decides). An enemy no weapon can hit, say
+## inside every rack's minimum range, is passed over for the next one.
+## Nearest first, ties by id. Reload and heat do not count. -1 for none.
 func _opportunity_target(u: SimUnit) -> int:
 	var best := -1
 	var best_d := INF
@@ -492,10 +508,48 @@ func _opportunity_target(u: SimUnit) -> int:
 		if e.destroyed or e.side == u.side or not is_spotted(u.side, e):
 			continue
 		var d := u.position.distance_squared_to(e.position)
-		if d < best_d and _can_fire_at(u, e):
+		if d < best_d and can_hit_now(u, e):
 			best_d = d
 			best = e.id
 	return best
+
+## True if some working weapon of `u` could fire at `t` this step by the
+## firing rules (_shot_mode), reload and heat aside.
+func can_hit_now(u: SimUnit, t: SimUnit) -> bool:
+	if not owns(u) or not owns(t) or u.destroyed or t.destroyed:
+		return false
+	var to_t := t.position - u.position
+	var dist := to_t.length()
+	if dist > 1e-4 and absf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI)) > FIRE_ARC:
+		return false
+	var los := has_los(u, t)
+	for i in u.active_weapons():
+		if _shot_mode(u, t, i, dist, los) != SHOT_NONE:
+			return true
+	return false
+
+## How mount `i` of `u` could fire at `t` at `dist` (arc already checked,
+## reload and heat aside): SHOT_NONE, SHOT_DIRECT or SHOT_INDIRECT. Direct
+## fire needs line of sight and the range limits (with ENGAGE_TOLERANCE). An
+## indirect weapon with line of sight fires directly; without, it needs a
+## living spotter with current sight and the target inside its own limits.
+func _shot_mode(u: SimUnit, t: SimUnit, i: int, dist: float, los: bool) -> int:
+	var w: Dictionary = u.weapon_defs[i]
+	var lo := float(w.min_range)
+	var hi := float(w.max_range)
+	var d := _range_for(w, dist)
+	if d < lo or d > hi:
+		return SHOT_NONE
+	if los:
+		return SHOT_DIRECT
+	if not bool(w.get("indirect", false)):
+		return SHOT_NONE
+	# Indirect fire needs a living observer with current sight, not a
+	# remembered spot (the step's spotting pass ran before firing), and the
+	# target inside the rack's own envelope.
+	if dist > hi or dist < lo or not has_sight(u.side, t):
+		return SHOT_NONE
+	return SHOT_INDIRECT
 
 ## Fire every working, ready mount that has the aim target (_aim_unit: the
 ## combat target, or an enemy of opportunity on the move) in range, once the
@@ -507,6 +561,8 @@ func _opportunity_target(u: SimUnit) -> int:
 ## Accuracy.INDIRECT_PENALTY of the hit chance. A rack with a clear line of
 ## sight fires directly, at full accuracy.
 func _fire_unit(u: SimUnit) -> void:
+	if u.hold_fire:
+		return
 	var t := get_unit(u.aim_target)
 	if t == null or t.destroyed:
 		return
@@ -518,26 +574,10 @@ func _fire_unit(u: SimUnit) -> void:
 	for i in u.active_weapons():
 		var w: Dictionary = u.weapon_defs[i]
 		var d := _range_for(w, dist)
-		var indirect := bool(w.get("indirect", false))
-		if indirect:
-			var lo := float(w.min_range)
-			var hi := float(w.max_range)
-			# An indirect weapon fires at a target its side has spotted but
-			# cannot see. With a direct line of sight there is no spotter
-			# report to go by, so it fires as directly as any other weapon.
-			if los:
-				indirect = false
-			elif not has_sight(u.side, t):
-				# Indirect fire needs a living observer with current sight,
-				# not a remembered spot: check now, the step's spotting pass
-				# ran before firing.
-				continue
-			elif dist > hi or dist < lo:
-				# And within its own envelope: a remembered spot outside the
-				# rack's range is no shot at all.
-				continue
-		elif not los:
+		var mode := _shot_mode(u, t, i, dist, los)
+		if mode == SHOT_NONE:
 			continue
+		var indirect := mode == SHOT_INDIRECT
 		if not u.weapon_state.can_fire(i, d):
 			continue
 		u.weapon_state.fire(i, d)

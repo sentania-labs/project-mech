@@ -94,6 +94,10 @@ var move_point := Vector2.ZERO
 ## through movement orders; cleared by Battle.order_cease_fire, by the
 ## target's destruction and by the unit's own.
 var order_target: int = -1
+## Hold fire: while true the unit fires nothing, whatever its orders (it
+## still aims). Set with Battle.order_hold_fire. The computer opponent uses
+## it to keep heat down without giving up its target or its move.
+var hold_fire := false
 ## Who the upper body tracks this step: the combat target, or with a GOTO
 ## and no combat order, an enemy of opportunity it can hit. -1 for none.
 ## Worked out by the battle each step before firing.

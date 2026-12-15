@@ -116,8 +116,8 @@ func is_destroyed(_unit_id) -> bool:
 
 
 ## True while the unit has a movement order (walking to a point, or closing
-## on its target). A halt given when none of the selection has one ceases
-## fire instead (CommandSink.stop); the command bar says which.
+## on its target). X with none of the selection moving sends cease fire
+## instead of halt (CommandScreen.issue_stop_order).
 func has_move_order(_unit_id) -> bool:
 	return true
 

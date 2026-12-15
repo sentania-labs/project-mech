@@ -121,9 +121,17 @@ func test_joiner_moves_and_fires_with_both_orders_kept_in_sync() -> void:
 	_sync(r, rep)
 	check_eq(ru.move_order, SimUnit.Move.NONE, "joiner sees the halt")
 	check_eq(ru.order_target, ENEMY, "and the kept target")
-	# Halt again: nothing moves on an order, so it ceases fire.
+	# Review M3: a halt is a halt, whatever the host's state when it lands.
 	joiner.stop([JOINER_UNIT])
-	check_eq(u.order_target, -1, "second halt ceased fire")
+	check_eq(u.order_target, ENEMY, "a second halt still only halts")
+	# Cease fire is its own order kind, sent as such.
+	var kinds: Array = []
+	var wire := NetCommandSink.new(func(m: Dictionary) -> void:
+		kinds.append(m.kind)
+		h._from_joiner(NetProtocol.unpack(NetProtocol.pack(m), NetProtocol.MAX_JOINER_PACKET)))
+	wire.cease_fire([JOINER_UNIT])
+	check_eq(kinds, ["cease_fire"], "cease fire goes as its own kind")
+	check_eq(u.order_target, -1, "the host ceased fire")
 	r.step_once()
 	_sync(r, rep)
 	check_eq(ru.order_target, -1, "joiner sees the cease fire")
@@ -147,9 +155,10 @@ func test_state_checks_and_version() -> void:
 	var good := NetProtocol.encode_state(r.battle)
 	check_eq(NetProtocol.apply_state(good.duplicate(true), rep.battle), "", "a sound state applies")
 	var bad := {
-		"torso twist past the arc": [NetProtocol.UNIT_FIXED - 1, Battle.FIRE_ARC + 0.01],
-		"aim target outside the roster": [NetProtocol.UNIT_FIXED - 2, 8.0],
-		"aim target not a whole number": [NetProtocol.UNIT_FIXED - 2, 0.5],
+		"torso twist past the arc": [27, Battle.FIRE_ARC + 0.01],
+		"aim target outside the roster": [26, 8.0],
+		"aim target not a whole number": [26, 0.5],
+		"hold fire not a flag": [28, 0.5],
 		"closing with no target": [8, -1.0],
 		"unknown movement order": [5, 3.0],
 	}
@@ -169,3 +178,57 @@ func test_state_checks_and_version() -> void:
 		"a peer on the old orders is refused")
 	r.free()
 	rep.free()
+
+
+## Review M1: the joiner's rigs must show the host's torso twist. Its
+## replica never steps, so its display clock has to run on frame time (held
+## while the session is not running), or the walker never poses the twist.
+func test_joiner_rig_shows_the_hosts_torso_twist() -> void:
+	var tree := _tree()
+	var client := LanClient.new()
+	client.seed_value = 7
+	var scene: Node = (load("res://scenes/battle.tscn") as PackedScene).instantiate()
+	scene.autostart = false
+	scene.lan = client
+	tree.root.add_child(scene)
+	scene.add_child(client)
+	scene.start()
+	client._conn_welcomed = true
+	# The host, on the joiner's own terrain: unit 4 walking past an enemy
+	# 30 deg off its path, its torso turned toward it.
+	var host := BattleRunner.new()
+	host.setup(7, [] as Array[int], TerrainGround.new())
+	host.running = false
+	var hb := host.battle
+	var u := hb.units[JOINER_UNIT]
+	for x in hb.units:
+		x.position = Vector2(-460.0 + 40.0 * x.id, 460.0 if x.side == 1 else -460.0)
+	u.position = Vector2(0, -100)
+	u.heading = PI
+	hb.units[ENEMY].position = Vector2(-100, 60)
+	hb.order_attack(u, hb.units[ENEMY])
+	hb.order_move(u, Vector2(0, 300))
+	for i in 15:
+		host.step_once()
+	check(absf(u.torso_twist) > deg_to_rad(8.0), "set-up: the host's torso is turned (%.1f deg)"
+		% rad_to_deg(u.torso_twist))
+	client.handle(1, NetProtocol.unpack(NetProtocol.pack(NetProtocol.encode_state(host.battle))))
+	var ru: SimUnit = scene.runner.battle.units[JOINER_UNIT]
+	check(absf(ru.torso_twist - u.torso_twist) < 1e-9, "the joiner has the twist")
+	var d: MechDisplay = scene.displays[JOINER_UNIT]
+	for i in 60:
+		scene.runner._process(1.0 / 60.0)
+		scene._process(1.0 / 60.0)
+	check(d.engaged, "the joiner's mech is engaging")
+	var shown := d.walker.torso_yaw()
+	check(absf(shown - u.torso_twist) < deg_to_rad(1.0), "the joiner's rig shows the twist: %.1f deg against %.1f"
+		% [rad_to_deg(shown), rad_to_deg(u.torso_twist)])
+	# Paused: the display clock holds.
+	(scene.runner as ReplicaRunner).session_open = false
+	var deltas: Array[float] = []
+	scene.runner.clock_delta.connect(func(x: float) -> void: deltas.append(x))
+	scene.runner._process(0.1)
+	check(deltas.size() == 1 and deltas[0] == 0.0, "no display time while the session is not running")
+	host.free()
+	scene.get_parent().remove_child(scene)
+	scene.free()

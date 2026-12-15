@@ -26,3 +26,8 @@ func attack(unit_ids: Array, target_id) -> void:
 func stop(unit_ids: Array) -> void:
 	if open.call():
 		inner.stop(unit_ids)
+
+
+func cease_fire(unit_ids: Array) -> void:
+	if open.call():
+		inner.cease_fire(unit_ids)

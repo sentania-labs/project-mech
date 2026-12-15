@@ -65,15 +65,13 @@ func attack(unit_ids: Array, target_id) -> void:
 		runner.battle.order_attack(u, target)
 
 
-## Halt: movement orders only. With none of the units moving on an order,
-## cease fire instead (see CommandSink.stop).
+## Halt: movement orders only; targets are kept.
 func stop(unit_ids: Array) -> void:
-	var units := _own_units(unit_ids)
-	var any_moving := false
-	for u in units:
-		any_moving = any_moving or u.is_moving_on_order()
-	for u in units:
-		if any_moving:
-			runner.battle.order_stop(u)
-		else:
-			runner.battle.order_cease_fire(u)
+	for u in _own_units(unit_ids):
+		runner.battle.order_stop(u)
+
+
+## Cease fire: targets only; movement orders are kept.
+func cease_fire(unit_ids: Array) -> void:
+	for u in _own_units(unit_ids):
+		runner.battle.order_cease_fire(u)

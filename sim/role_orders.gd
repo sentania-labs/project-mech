@@ -55,7 +55,8 @@ class_name RoleOrders
 ##           largest in reach, and goes after lights only when nothing else
 ##           is left (a light in reach is still shot).
 ## - all     focus fire: a target a squadmate is attacking wins when it is
-##           in reach. Heat: hold fire (stop) when the salvos that can come
+##           in reach. Heat: hold fire (Battle.order_hold_fire, on a move too;
+##           an engaging unit also stands) when the salvos that can come
 ##           off reload before the next order would take heat over capacity.
 
 ## The battlefield is FIELD_LIMIT metres either side of the origin on both
@@ -136,18 +137,27 @@ static func _order_unit(b: Battle, st: Dictionary, u: SimUnit, now: float) -> vo
 	if int(us.nw) != n:
 		us.nw = n
 		us.r = u.engage_range()
+	var foes := enemies(b, u)
+	# Heat, every tick and on every path (a move fires too): hold fire while
+	# the salvos that could come off reload at the target, or with none at
+	# the nearest spotted enemy, would take heat over capacity. The flag
+	# keeps both orders; _engage also stands a hot unit still.
+	var heat_d := INF
+	var current := b.get_unit(u.order_target)
+	if current != null and not current.destroyed:
+		heat_d = u.position.distance_to(current.position)
+	elif not foes.is_empty():
+		heat_d = u.position.distance_to(foes[0].position)
+	var hot := heat_hold(u, heat_d)
+	if u.hold_fire != hot:
+		b.order_hold_fire(u, hot)
 	# A back-step under way runs to its end (arrival turns it into a stop);
 	# the cooldown counts from that end.
 	if float(us.back_until) >= 0.0:
 		if u.move_order == SimUnit.Move.GOTO and float(us.back_until) > now:
-			# The back-step keeps its target, so it keeps the heat rule too.
-			var held := b.get_unit(u.order_target)
-			if held != null and heat_hold(u, u.position.distance_to(held.position)):
-				b.order_cease_fire(u)
 			return
 		us.back_until = -1.0
 		us.next_back = now + BACK_STEP_COOLDOWN
-	var foes := enemies(b, u)
 	var cls := _class_of(u)
 	if n == 0:
 		_order_disarmed(b, st, u)
@@ -156,6 +166,11 @@ static func _order_unit(b: Battle, st: Dictionary, u: SimUnit, now: float) -> vo
 		var mates := allies(b, u)
 		var anchor: Variant = _centroid(mates)
 		if anchor != null and u.position.distance_to(anchor) > REGROUP_RADIUS and u.can_move():
+			# Withdraw, firing on the way: a target it cannot hit from the
+			# route (one left behind) is dropped, so it shoots whatever it
+			# can hit as it goes (opportunity fire) instead of nothing.
+			if current != null and not b.can_hit_now(u, current):
+				b.order_cease_fire(u)
 			_move(b, u, anchor)
 			return
 	var in_reach: Array[SimUnit] = []
@@ -209,7 +224,11 @@ static func _engage(b: Battle, st: Dictionary, u: SimUnit, t: SimUnit, now: floa
 	var us := _unit_state(st, u)
 	var d := u.position.distance_to(t.position)
 	if heat_hold(u, d):
-		_stop(b, u)
+		# Hold fire and stand; the target is kept for when it cools.
+		if not u.hold_fire:
+			b.order_hold_fire(u, true)
+		if u.move_order != SimUnit.Move.NONE:
+			b.order_stop(u)
 		return
 	var r := float(us.r)
 	if d < BAND_INNER * r and now >= float(us.next_back) and u.can_move():
