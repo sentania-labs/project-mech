@@ -8,6 +8,12 @@ extends TestCase
 
 const MENU_SCENE := "res://scenes/main_menu.tscn"
 
+## This one test builds three battles and plays two to their end, about 9s
+## of real work on a laptop and more on a loaded CI runner. It is slow, not
+## stuck (nothing in the flow waits on a signal), so it gets a longer limit
+## than the runner's 10s default (a loaded runner took 35-50s in testing).
+var timeout_sec := 90.0
+
 
 func test_menu_setup_battle_summary_play_again() -> void:
 	var tree := Engine.get_main_loop() as SceneTree

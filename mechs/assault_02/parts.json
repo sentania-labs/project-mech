@@ -5,7 +5,7 @@
       "parent": null,
       "pivot": [
         0.0,
-        8.72,
+        8.261049,
         -0.0
       ],
       "location": "torso"
@@ -14,9 +14,9 @@
       "name": "torso",
       "parent": "pelvis",
       "pivot": [
-        0.01,
-        10.56,
-        0.24
+        0.008,
+        10.004206,
+        0.1824
       ],
       "location": "torso"
     },
@@ -24,9 +24,9 @@
       "name": "arm_left_upper",
       "parent": "torso",
       "pivot": [
-        -5.97,
-        11.94,
-        1.13
+        -4.776,
+        11.311574,
+        0.8588
       ],
       "location": "arm_left"
     },
@@ -34,9 +34,9 @@
       "name": "arm_left_lower",
       "parent": "arm_left_upper",
       "pivot": [
-        -7.16,
-        10.72,
-        1.7
+        -5.728,
+        10.155785,
+        1.292
       ],
       "location": "arm_left"
     },
@@ -44,9 +44,9 @@
       "name": "leg_left_upper",
       "parent": "pelvis",
       "pivot": [
-        -2.24,
-        8.65,
-        0.4
+        -1.792,
+        8.194733,
+        0.304
       ],
       "location": "leg_left"
     },
@@ -54,9 +54,9 @@
       "name": "leg_left_lower",
       "parent": "leg_left_upper",
       "pivot": [
-        -2.975376,
-        5.875097,
-        -1.866812
+        -2.380301,
+        5.565879,
+        -1.418777
       ],
       "location": "leg_left"
     },
@@ -64,9 +64,9 @@
       "name": "leg_left_foot",
       "parent": "leg_left_lower",
       "pivot": [
-        -4.09,
-        1.669123,
-        -0.11
+        -3.272,
+        1.581274,
+        -0.0836
       ],
       "location": "leg_left"
     },
@@ -74,9 +74,9 @@
       "name": "arm_right_upper",
       "parent": "torso",
       "pivot": [
-        5.53,
-        12.66,
-        1.55
+        4.424,
+        11.993679,
+        1.178
       ],
       "location": "arm_right"
     },
@@ -84,9 +84,9 @@
       "name": "arm_right_lower",
       "parent": "arm_right_upper",
       "pivot": [
-        6.47,
-        11.91,
-        0.92
+        5.176,
+        11.283153,
+        0.6992
       ],
       "location": "arm_right"
     },
@@ -94,9 +94,9 @@
       "name": "leg_right_upper",
       "parent": "pelvis",
       "pivot": [
-        2.21,
-        8.63,
-        -0.34
+        1.768,
+        8.175786,
+        -0.2584
       ],
       "location": "leg_right"
     },
@@ -104,9 +104,9 @@
       "name": "leg_right_lower",
       "parent": "leg_right_upper",
       "pivot": [
-        2.958032,
-        5.807697,
-        -1.320793
+        2.366426,
+        5.502026,
+        -1.003803
       ],
       "location": "leg_right"
     },
@@ -114,9 +114,9 @@
       "name": "leg_right_foot",
       "parent": "leg_right_lower",
       "pivot": [
-        4.06,
-        1.65,
-        -0.11
+        3.248,
+        1.563157,
+        -0.0836
       ],
       "location": "leg_right"
     }
