@@ -8,8 +8,10 @@ extends RefCounted
 ## the current target (the unit fires on the way) and an attack keeps the
 ## current move.
 
-## Order `unit_ids` to move to `point` (3D world point on the ground; x and z are ground coordinates).
-func move(_unit_ids: Array, _point: Vector3) -> void:
+## Order `unit_ids` to move to `point` (3D world point on the ground; x and z are ground coordinates)
+## at `pace` (SimUnit.Pace): each unit at its own speed (the default), or the
+## whole group together, walking or running.
+func move(_unit_ids: Array, _point: Vector3, _pace: int = SimUnit.Pace.OWN) -> void:
 	pass
 
 

@@ -12,8 +12,8 @@ func _init(sender: Callable) -> void:
 	send = sender
 
 
-func move(unit_ids: Array, point: Vector3) -> void:
-	send.call(NetProtocol.order_move(_ids(unit_ids), point))
+func move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> void:
+	send.call(NetProtocol.order_move(_ids(unit_ids), point, pace))
 
 
 func attack(unit_ids: Array, target_id) -> void:

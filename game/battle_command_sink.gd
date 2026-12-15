@@ -31,7 +31,7 @@ func _own_units(unit_ids: Array) -> Array[SimUnit]:
 	return out
 
 
-func move(unit_ids: Array, point: Vector3) -> void:
+func move(unit_ids: Array, point: Vector3, pace: int = SimUnit.Pace.OWN) -> void:
 	var units := _own_units(unit_ids)
 	if units.is_empty():
 		return
@@ -44,9 +44,11 @@ func move(unit_ids: Array, point: Vector3) -> void:
 	var across := Vector2(-travel.y, travel.x).normalized() if travel.length() > 1.0 else Vector2.RIGHT
 	# Keep each unit on the same side of the line it already holds, so paths do not cross.
 	units.sort_custom(func(a: SimUnit, b: SimUnit) -> bool: return a.position.dot(across) < b.position.dot(across))
+	var goals: Array = []
 	for i in units.size():
 		var offset := (i - (units.size() - 1) / 2.0) * FORMATION_SPACING
-		runner.battle.order_move(units[i], clamp_to_field(goal + across * offset))
+		goals.append(clamp_to_field(goal + across * offset))
+	runner.battle.order_move_group_points(units, goals, pace)
 
 
 ## `p` moved inside the battlefield, EDGE_MARGIN from its edge.

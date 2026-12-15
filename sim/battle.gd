@@ -140,21 +140,26 @@ func order_move(u: SimUnit, point: Vector2, pace: int = SimUnit.Pace.OWN) -> voi
 	u.move_pace = pace
 	u.move_speed_cap = pace_cap([u], pace)
 
-## Movement order for a whole group: every unit gets the point and the pace,
-## and the together paces cap the group at the walking or running speed of
-## the slowest unit that received the order (worked out now, from the
-## receiving units' current speed limits, so leg damage lowers the cap and a
-## unit destroyed later does not change it).
+## Movement order for a whole group at one point: every unit gets the point
+## and the pace, and the together paces cap the group at the walking or
+## running speed of the slowest unit that received the order (worked out
+## now, from the receiving units' current speed limits, so leg damage lowers
+## the cap and a unit destroyed later does not change it).
 func order_move_group(units: Array, point: Vector2, pace: int = SimUnit.Pace.OWN) -> void:
-	if pace == SimUnit.Pace.OWN and units.size() <= 1:
-		for u in units:
-			order_move(u, point)
-		return
-	var cap := pace_cap(units, pace)
+	var goals: Array = []
 	for u in units:
+		goals.append(point)
+	order_move_group_points(units, goals, pace)
+
+## As order_move_group, with a goal per unit (`goals[i]` for `units[i]`).
+## The cap is still the one the whole group shares.
+func order_move_group_points(units: Array, goals: Array, pace: int = SimUnit.Pace.OWN) -> void:
+	var cap := pace_cap(units, pace)
+	for i in units.size():
+		var u: SimUnit = units[i]
 		if owns(u) and not u.destroyed:
 			u.move_order = SimUnit.Move.GOTO
-			u.move_point = point
+			u.move_point = goals[i]
 			u.move_pace = pace
 			u.move_speed_cap = cap
 
