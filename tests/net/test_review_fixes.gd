@@ -356,7 +356,7 @@ func test_f7_rejoin_after_the_end_gets_the_result() -> void:
 # --- 8. build identity -------------------------------------------------
 
 func test_f8_version_and_build_hash() -> void:
-	check(NetProtocol.game_version().ends_with("/0.1.1"), "project version in the game version: %s" % NetProtocol.game_version())
+	check(NetProtocol.game_version().ends_with("/" + str(ProjectSettings.get_setting("application/config/version"))), "project version in the game version: %s" % NetProtocol.game_version())
 	var dir := "user://code_hash_test"
 	DirAccess.make_dir_recursive_absolute(dir.path_join("sub"))
 	var f := FileAccess.open(dir.path_join("sub/rules.gd"), FileAccess.WRITE)
