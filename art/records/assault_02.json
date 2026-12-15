@@ -41,7 +41,7 @@
     "recipe": "tools/art/assault_02_cuts.json",
     "blender_version": "5.2.3 LTS",
     "file": "mechs/assault_02/assault_02.glb",
-    "bytes": 1670048,
+    "bytes": 1674768,
     "triangle_count": 33838,
     "parts": 12,
     "texture": {
@@ -50,7 +50,17 @@
       "height": 2048,
       "sha256": "ee91958dabf80fdd3a931efbb175aee4b304701102a8dcc550ad5db53add73ed"
     },
-    "sha256": "6b22f60ea959d343218f8160dddb56d976311e629009de3e692028cf311885ac",
-    "rest_pose": "Neutral, feet level and side by side."
+    "sha256": "f08f6386ac3da4354adcd6eaff5c6cfc0a96fde70779ecfc6a7e9815c173d117",
+    "rest_pose": "Neutral, feet level and side by side.",
+    "rescale": {
+      "script": "tools/art/rescale_mech.py",
+      "factors_xyz": [
+        0.8,
+        0.947368,
+        0.76
+      ],
+      "height": 18,
+      "reason": "Slimmed and shortened from the 19 m cut so the assault class steps up from heavy as evenly as heavy does from medium."
+    }
   }
 }

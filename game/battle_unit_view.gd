@@ -5,7 +5,7 @@ extends UnitView
 ## positions so selection rings sit under the drawn mechs.
 
 ## Standing height by class when no model says otherwise (metres).
-const CLASS_HEIGHT := {"light": 8.0, "medium": 10.5, "heavy": 14.0, "assault": 19.0}
+const CLASS_HEIGHT := {"light": 8.0, "medium": 10.5, "heavy": 14.0, "assault": 18.0}
 
 var runner: BattleRunner
 var player_side := 1

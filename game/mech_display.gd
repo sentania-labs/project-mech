@@ -151,7 +151,9 @@ func _build_model() -> void:
 	model.name = "Model"
 	walker = MechWalker.new()
 	walker.name = "Rig"
-	walker.mech_id = mech_id
+	# No mech_id until setup has run: a walker that enters the tree with an
+	# id and no setup loads a model of its own in _ready, and that second,
+	# unposed copy stood inside the walking one.
 	walker.self_drive = false
 	walker.auto_tick = false
 	walker.ground = ground
@@ -178,6 +180,7 @@ func _build_model() -> void:
 	if layout is Dictionary:
 		walker.setup(model, layout)
 		scale_gait(walker, leg_length(layout))
+	walker.mech_id = mech_id
 	height = box.end.y
 	radius = maxf(maxf(absf(box.position.x), absf(box.end.x)), maxf(absf(box.position.z), absf(box.end.z)))
 
