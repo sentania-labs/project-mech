@@ -1,8 +1,9 @@
 extends TestCase
 ## Movement and combat orders held at once (sim/README.md, "Orders"):
 ##  (a) a mech on a move order walks at its full pace while it fires; the
-##      upper body turns to the target within FIRE_ARC, the legs follow the
-##      path, and a weapon fires only with range, line of sight and arc;
+##      upper body turns to the target within TORSO_TWIST_LIMIT, the legs
+##      follow the path, and a weapon fires only with range, line of sight
+##      and the target inside FIRE_ARC of where the torso points;
 ##  (b) a move keeps the target, an attack keeps the move;
 ##  (c) an attack with no move closes to range, as before;
 ##  (d) a move with no target fires at enemies of opportunity on the way;
@@ -33,8 +34,8 @@ static func _tough(d: Dictionary) -> Dictionary:
 
 
 ## Step `b` `seconds`, recording the unit's position, speed, heading and
-## twist each step and its weapon_fired events with the bearing and distance
-## at the moment of firing.
+## twist each step and its weapon_fired events with the bearing (off the
+## torso, and off the legs) and distance at the moment of firing.
 func _track(b: Battle, u: SimUnit, seconds: float) -> Dictionary:
 	var out := {"pos": [], "speed": [], "heading": [], "twist": [], "fired": [], "walking": []}
 	for i in int(round(seconds * Battle.STEPS_PER_SECOND)):
@@ -47,13 +48,15 @@ func _track(b: Battle, u: SimUnit, seconds: float) -> Dictionary:
 		out.walking.append(u.move_order == SimUnit.Move.GOTO)
 		check(absf(u.torso_twist - before) <= u.turn_rate * Battle.DT + 1e-6,
 			"twist turns at no more than the turn rate (step %d)" % i)
-		check(absf(u.torso_twist) <= Battle.FIRE_ARC + 1e-9, "twist within FIRE_ARC (step %d)" % i)
+		check(absf(u.torso_twist) <= Battle.TORSO_TWIST_LIMIT + 1e-9, "twist within the limit (step %d)" % i)
 		for e in b.take_events():
 			if e.type == "weapon_fired" and e.unit == u.id:
 				var t := b.get_unit(e.target)
-				var off := absf(wrapf(SimUnit.heading_toward(t.position - u.position) - u.heading, -PI, PI))
-				out.fired.append({"step": i, "off": off, "distance": e.distance, "mount": e.mount,
-					"los": b.has_los(u, t)})
+				var bearing := SimUnit.heading_toward(t.position - u.position)
+				var off := absf(wrapf(bearing - u.heading - u.torso_twist, -PI, PI))
+				var legs_off := absf(wrapf(bearing - u.heading, -PI, PI))
+				out.fired.append({"step": i, "off": off, "legs_off": legs_off, "distance": e.distance,
+					"mount": e.mount, "los": b.has_los(u, t)})
 	return out
 
 
@@ -91,21 +94,25 @@ func test_a_walks_its_path_at_full_pace_while_firing() -> void:
 		% rad_to_deg(track.twist.min()))
 	for f in track.fired:
 		var w: Dictionary = s.u.weapon_defs[f.mount]
-		check(f.off <= Battle.FIRE_ARC + 1e-6, "fired only in arc (%.1f deg off, step %d)" % [rad_to_deg(f.off), f.step])
+		check(f.off <= Battle.FIRE_ARC + 1e-6, "fired only in the torso's arc (%.1f deg off, step %d)"
+			% [rad_to_deg(f.off), f.step])
 		check(f.distance <= float(w.max_range) + Battle.ENGAGE_TOLERANCE, "fired only in range")
 		check(f.los, "fired only with line of sight")
-	# The target passes out of the arc, then out behind: no shots after.
+	# The target passes abeam (shots there), then out behind the torso's
+	# reach: no shots after.
 	var walk_shots: Array = track.fired.filter(func(f): return f.step < walked)
+	check(walk_shots.any(func(f): return f.legs_off > Battle.FIRE_ARC + deg_to_rad(5.0)),
+		"fired with the target off to the side, outside the legs' own cone")
 	var last_shot: int = walk_shots.back().step
-	var out_of_arc := -1
+	var out_of_reach := -1
 	for i in walked:
 		var off := absf(wrapf(SimUnit.heading_toward(s.t.position - track.pos[i]) - track.heading[i], -PI, PI))
-		if off > Battle.FIRE_ARC:
-			out_of_arc = i
+		if off > Battle.TORSO_TWIST_LIMIT + Battle.FIRE_ARC:
+			out_of_reach = i
 			break
-	check(out_of_arc > 0 and last_shot <= out_of_arc, "no shot once the target left the arc")
+	check(out_of_reach > 0 and last_shot <= out_of_reach, "no shot once the target left the torso's reach")
 	check(s.u.order_target == s.t.id, "still holds its target")
-	check(absf(track.twist[walked - 1]) >= Battle.FIRE_ARC - 1e-6,
+	check(absf(track.twist[walked - 1]) >= Battle.TORSO_TWIST_LIMIT - 1e-6,
 		"the twist holds at its limit with the target behind (%.1f deg)" % rad_to_deg(track.twist[walked - 1]))
 	# Arrived with the target kept: it stands there and turns to face it.
 	check(s.u.forward().dot((s.t.position - s.u.position).normalized()) > 0.99, "faces the target after arriving")
@@ -134,17 +141,19 @@ func test_a_no_line_of_sight_no_shot_on_the_move() -> void:
 	check(t2.fired.size() > 0, "fires once in range with a clear line")
 
 
-func test_a_target_out_of_arc_turns_the_torso_only() -> void:
-	# Target 56 deg to the left of the path: the torso turns to its limit,
-	# the legs keep straight, and nothing fires.
-	var s := _setup(Vector2(-150, -100))
+func test_a_target_out_of_reach_turns_the_torso_only() -> void:
+	# Target 15 deg past TORSO_TWIST_LIMIT + FIRE_ARC to the left of the
+	# path: the torso turns to its limit, the legs keep straight, and
+	# nothing fires.
+	var s := _setup(200.0 * SimUnit.forward_for(Battle.TORSO_TWIST_LIMIT + Battle.FIRE_ARC + deg_to_rad(15.0)))
 	s.b.order_attack(s.u, s.t)
 	s.b.order_move(s.u, Vector2(0, -60))
-	var track := _track(s.b, s.u, 1.5)
-	check_eq(track.fired.size(), 0, "no shot outside the arc")
-	check(absf(s.u.torso_twist - Battle.FIRE_ARC) < 1e-6, "twisted left to the limit (%.1f deg)"
+	var track := _track(s.b, s.u, 4.0)
+	check_eq(track.fired.size(), 0, "no shot beyond the torso's reach")
+	check(absf(s.u.torso_twist - Battle.TORSO_TWIST_LIMIT) < 1e-6, "twisted left to the limit (%.1f deg)"
 		% rad_to_deg(s.u.torso_twist))
 	check(track.heading.all(func(h): return absf(h) < 1e-9), "legs on the path")
+	check(not s.b.can_hit_now(s.u, s.t), "can_hit_now says so")
 
 
 # --- (b) ------------------------------------------------------------------------

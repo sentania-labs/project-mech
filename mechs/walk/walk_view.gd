@@ -9,10 +9,19 @@ extends Node3D
 ##   WALK_VIEW_RUN       run speed in m/s, used from WALK_VIEW_RUN_AT on (default 0 = never)
 ##   WALK_VIEW_RUN_AT    seconds before the run starts (default 4)
 ##   WALK_VIEW_CAM       three_quarter (default) | front | top (feet only) | side
+##                       | wide (high, behind and to the right: the walker and
+##                       a WALK_VIEW_TWIST enemy on its left both in view)
 ##   WALK_VIEW_SEED      seed for the walker's scan (default 1)
 ##   WALK_VIEW_AIM       "from-to" seconds during which the torso and arms are
 ##                       held as if aiming (default none)
 ##   WALK_VIEW_TURN      degrees per second of steady turning (default 0)
+##   WALK_VIEW_TWIST     degrees of torso twist against the heading (+ = left,
+##                       the simulation's SimUnit.torso_twist): the torso and
+##                       arms aim there for the whole walk, and an enemy model
+##                       (WALK_VIEW_ENEMY, default medium_02) stands on that
+##                       bearing, kept there as the walker goes, as if it were
+##                       walking past it. For checking a wide twist for
+##                       clipping (default none)
 
 @export var mech_id := "light_01"
 @export var cruise_speed := 3.0
@@ -30,6 +39,8 @@ var _aim_from := INF
 var _aim_to := INF
 var _cam_pos := Vector3.ZERO
 var _label: Label
+var _twist := NAN
+var _enemy: Node3D
 
 @onready var _camera: Camera3D = $Camera3D
 
@@ -46,6 +57,8 @@ func _ready() -> void:
 	if aim.contains("-"):
 		_aim_from = float(aim.get_slice("-", 0))
 		_aim_to = float(aim.get_slice("-", 1))
+	if OS.has_environment("WALK_VIEW_TWIST"):
+		_twist = deg_to_rad(float(_env("WALK_VIEW_TWIST", "0")))
 	_build_ground()
 	_walker = MechWalker.new()
 	_walker.name = mech_id
@@ -64,6 +77,11 @@ func _ready() -> void:
 		for side in MechDisplay.armed_arm_sides(data.units[mech_id]):
 			_walker.set_arm_swing_scale(side, MechWalker.ARMED_ARM_SWING)
 	_height = _model_height()
+	if is_finite(_twist):
+		_walker.set_torso_aim_yaw(_twist)
+		var enemy_id := _env("WALK_VIEW_ENEMY", "medium_02")
+		_enemy = (load(MechDisplay.model_path(enemy_id)) as PackedScene).instantiate() as Node3D
+		add_child(_enemy)
 	if cam == "top":
 		# Only the feet, so the view down shows which way they point.
 		for m in _walker.find_children("*", "MeshInstance3D", true, false):
@@ -92,12 +110,18 @@ func _physics_process(delta: float) -> void:
 		speed = run_speed
 	var yaw := deg_to_rad(turn_deg) * _time
 	_walker.desired_velocity = Vector3(-sin(yaw), 0.0, -cos(yaw)) * speed
-	var aiming := _time >= _aim_from and _time < _aim_to
+	var aiming := (_time >= _aim_from and _time < _aim_to) or is_finite(_twist)
+	if _enemy != null:
+		var bearing := _walker.rotation.y + _twist
+		var dir := Vector3(-sin(bearing), 0.0, -cos(bearing))
+		_enemy.global_position = _walker.global_position + dir * _height * 2.2
+		_enemy.rotation.y = bearing + PI  # facing the walker
 	if _walker.has_method("set_torso_aiming"):
 		_walker.call("set_torso_aiming", aiming)
 		for side in MechWalker.SIDES:
 			_walker.call("set_arm_aiming", side, aiming)
-	_label.text = "%s  %.1f m/s%s" % [mech_id, _walker.ground_speed(), "  AIMING" if aiming else ""]
+	_label.text = "%s  %.1f m/s%s%s" % [mech_id, _walker.ground_speed(), "  AIMING" if aiming else "",
+		"  twist %.0f deg" % rad_to_deg(_twist) if is_finite(_twist) else ""]
 	_place_camera(delta)
 
 
@@ -127,6 +151,9 @@ func _place_camera(delta: float) -> void:
 			want = p + Vector3(0.0, h * float(_env("WALK_VIEW_TOP_H", "1.1")), 0.0) + b * Vector3(0.0, 0.0, 0.01)
 		"side":
 			want = p + b * Vector3(-h * 1.5, h * 0.45, 0.0)
+		"wide":
+			target = p + b * Vector3(-h * 0.9, h * 0.35, -h * 0.4)
+			want = p + b * Vector3(h * 1.3, h * 1.5, h * 2.4)
 		_:
 			target = p + Vector3.UP * h * 0.45
 			want = p + b * Vector3(-h * 1.05, h * 0.55, -h * 1.05)

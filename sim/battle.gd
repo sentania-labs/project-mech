@@ -26,9 +26,20 @@ const SLOPE_MIN_FACTOR := 0.15
 const WATER_SLOW_PER_METRE := 0.25
 const WATER_MIN_FACTOR := 0.35
 
-## A unit fires only at a target within this angle of its heading. It is
-## also how far the upper body turns from the heading (SimUnit.torso_twist).
-const FIRE_ARC := deg_to_rad(30.0)
+## The two firing angles, kept together. Both are provisional: the final
+## numbers come from a separate study, and everything else (tests included)
+## reads them from here.
+##
+## A unit fires only at a target within this angle either side of where its
+## torso points (torso_facing: the heading plus SimUnit.torso_twist), not
+## where its legs point: a cone of twice this.
+const FIRE_ARC := deg_to_rad(45.0)
+## How far the torso turns either side of the legs' heading
+## (SimUnit.torso_twist): a 180 degree range. With FIRE_ARC on top, a target
+## up to TORSO_TWIST_LIMIT + FIRE_ARC off the heading can be hit without
+## turning the legs (in_torso_reach); one farther round cannot while the
+## legs keep their course.
+const TORSO_TWIST_LIMIT := deg_to_rad(90.0)
 ## How a mount can fire at a target (_shot_mode).
 const SHOT_NONE := 0
 const SHOT_DIRECT := 1
@@ -399,17 +410,16 @@ func _arrive(u: SimUnit) -> void:
 	_emit({"type": "unit_arrived", "unit": u.id, "x": u.position.x, "z": u.position.y})
 
 
-## At least one weapon of `u` could fire at `t` from where it stands: in the
-## target's arc (heading), in some weapon's range, and allowed to shoot at
-## all: line of sight for direct fire, or an indirect weapon with the target
-## spotted by the side. Movement uses it to decide whether to keep closing
-## (nothing can hit) or hold at the engage range. Reload, heat and range are
-## checked by the firing code, not here.
+## At least one weapon of `u` could fire at `t` from where it stands: in
+## reach of the torso (in_torso_reach), in some weapon's range, and allowed
+## to shoot at all: line of sight for direct fire, or an indirect weapon
+## with the target spotted by the side. Movement uses it to decide whether
+## to keep closing (nothing can hit) or hold at the engage range. Reload,
+## heat and range are checked by the firing code, not here.
 func _can_fire_at(u: SimUnit, t: SimUnit) -> bool:
-	var to_t := t.position - u.position
-	var dist := to_t.length()
-	if dist > 1e-4 and absf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI)) > FIRE_ARC:
+	if not in_torso_reach(u, t.position):
 		return false
+	var dist := u.position.distance_to(t.position)
 	var los := has_los(u, t)
 	for i in u.active_weapons():
 		var w: Dictionary = u.weapon_defs[i]
@@ -539,14 +549,45 @@ func _update_spotting() -> void:
 
 # --- firing ------------------------------------------------------------
 
+## Where the torso points now: the legs' heading plus the twist, wrapped.
+static func torso_facing(u: SimUnit) -> float:
+	return wrapf(u.heading + u.torso_twist, -PI, PI)
+
+## Where mount `i` of `u` points now, the centre of its FIRE_ARC cone. Every
+## mount points where the torso does; this is the one place to change if
+## arms ever aim on their own.
+static func mount_facing(u: SimUnit, _i: int) -> float:
+	return torso_facing(u)
+
+## Angle (radians, wrapped to -PI..PI) from `facing` round to ground point
+## `p` as seen from `u`; 0 when `p` is on top of the unit.
+static func bearing_off(u: SimUnit, p: Vector2, facing: float) -> float:
+	var to_p := p - u.position
+	if to_p.length() <= 1e-4:
+		return 0.0
+	return wrapf(SimUnit.heading_toward(to_p) - facing, -PI, PI)
+
+## True if ground point `p` is inside the torso's firing cone right now:
+## within FIRE_ARC of torso_facing.
+static func in_torso_cone(u: SimUnit, p: Vector2) -> bool:
+	return absf(bearing_off(u, p, torso_facing(u))) <= FIRE_ARC
+
+## True if the torso can be brought round onto ground point `p` with the
+## legs on their present heading: within TORSO_TWIST_LIMIT + FIRE_ARC of the
+## heading. Whether it can fire this step also needs the torso to have come
+## round (in_torso_cone).
+static func in_torso_reach(u: SimUnit, p: Vector2) -> bool:
+	return absf(bearing_off(u, p, u.heading)) <= TORSO_TWIST_LIMIT + FIRE_ARC
+
 ## Pick what the upper body aims at this step (SimUnit.aim_target) and turn
 ## it (SimUnit.torso_twist). The combat target if there is one; else, under a
-## GOTO, the nearest spotted enemy it can fire at from where it stands
-## (arc, range, line of sight or spotted indirect: _can_fire_at), ties by id.
-## Standing with no combat order it aims at nothing, as before. The twist
-## turns at the unit's turn rate toward the aim bearing, no farther than
-## FIRE_ARC either side of the heading, and back to straight ahead with
-## nothing to aim at. It never moves the legs.
+## GOTO, an enemy of opportunity (_opportunity_target). Standing with no
+## combat order it aims at nothing, as before. The twist turns at the unit's
+## turn rate toward the aim bearing, no farther than TORSO_TWIST_LIMIT either
+## side of the heading, and back to straight ahead with nothing to aim at.
+## A target behind the unit, past the limit, keeps the torso on the side it
+## is already twisted to rather than swinging it across. It never moves the
+## legs.
 func _aim_unit(u: SimUnit, dt: float) -> void:
 	_drop_dead_target(u)
 	u.aim_target = u.order_target
@@ -554,47 +595,59 @@ func _aim_unit(u: SimUnit, dt: float) -> void:
 		u.aim_target = _opportunity_target(u)
 	var want := 0.0
 	var t := get_unit(u.aim_target)
-	if t != null:
-		var to_t := t.position - u.position
-		if to_t.length_squared() > 1e-8:
-			want = clampf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI), -FIRE_ARC, FIRE_ARC)
+	if t != null and u.position.distance_squared_to(t.position) > 1e-8:
+		var rel := bearing_off(u, t.position, u.heading)
+		want = clampf(rel, -TORSO_TWIST_LIMIT, TORSO_TWIST_LIMIT)
+		# Near straight behind, either limit is as good: do not flip sides.
+		if absf(rel) > PI - FIRE_ARC and absf(u.torso_twist) > 1e-6 and signf(u.torso_twist) != signf(rel):
+			want = -want
 	var step := u.turn_rate * dt
-	u.torso_twist = clampf(u.torso_twist + clampf(want - u.torso_twist, -step, step), -FIRE_ARC, FIRE_ARC)
+	u.torso_twist = clampf(u.torso_twist + clampf(want - u.torso_twist, -step, step),
+		-TORSO_TWIST_LIMIT, TORSO_TWIST_LIMIT)
 
 ## The enemy a unit with no combat order fires at as it passes: spotted,
-## living, and one a working weapon can hit from here right now
-## (can_hit_now: arc, minimum and maximum range, line of sight or a live
-## spotter, exactly as _fire_unit decides). An enemy no weapon can hit, say
-## inside every rack's minimum range, is passed over for the next one.
-## Nearest first, ties by id. Reload and heat do not count. -1 for none.
+## living, and one a working weapon can hit with the torso brought round
+## (can_hit_now: torso reach, minimum and maximum range, line of sight or a
+## live spotter, as _fire_unit decides). An enemy no weapon can hit, say
+## inside every rack's minimum range, is passed over for the next one. One
+## already inside the torso's firing cone (in_torso_cone) comes first, so a
+## unit keeps shooting what it is pointed at instead of turning away; then
+## the nearest, ties by id. Reload and heat do not count. -1 for none.
 func _opportunity_target(u: SimUnit) -> int:
 	var best := -1
 	var best_d := INF
+	var best_in_cone := false
 	for e in units:
 		if e.destroyed or e.side == u.side or not is_spotted(u.side, e):
 			continue
 		var d := u.position.distance_squared_to(e.position)
-		if d < best_d and can_hit_now(u, e):
-			best_d = d
-			best = e.id
+		var cone := in_torso_cone(u, e.position)
+		if best_in_cone and not cone:
+			continue
+		if (cone and not best_in_cone) or d < best_d:
+			if can_hit_now(u, e):
+				best_d = d
+				best = e.id
+				best_in_cone = cone
 	return best
 
-## True if some working weapon of `u` could fire at `t` this step by the
-## firing rules (_shot_mode), reload and heat aside.
+## True if some working weapon of `u` could fire at `t` from where it is by
+## the firing rules (_shot_mode), with the legs on their present heading:
+## the target is in torso reach (in_torso_reach), though the torso may still
+## have to come round before it fires. Reload and heat aside.
 func can_hit_now(u: SimUnit, t: SimUnit) -> bool:
 	if not owns(u) or not owns(t) or u.destroyed or t.destroyed:
 		return false
-	var to_t := t.position - u.position
-	var dist := to_t.length()
-	if dist > 1e-4 and absf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI)) > FIRE_ARC:
+	if not in_torso_reach(u, t.position):
 		return false
+	var dist := u.position.distance_to(t.position)
 	var los := has_los(u, t)
 	for i in u.active_weapons():
 		if _shot_mode(u, t, i, dist, los) != SHOT_NONE:
 			return true
 	return false
 
-## How mount `i` of `u` could fire at `t` at `dist` (arc already checked,
+## How mount `i` of `u` could fire at `t` at `dist` (arc checked by the caller,
 ## reload and heat aside): SHOT_NONE, SHOT_DIRECT or SHOT_INDIRECT. Direct
 ## fire needs line of sight and the range limits (with ENGAGE_TOLERANCE). An
 ## indirect weapon with line of sight fires directly; without, it needs a
@@ -619,8 +672,11 @@ func _shot_mode(u: SimUnit, t: SimUnit, i: int, dist: float, los: bool) -> int:
 
 ## Fire every working, ready mount that has the aim target (_aim_unit: the
 ## combat target, or an enemy of opportunity on the move) in range, once the
-## target is inside FIRE_ARC of the heading. Movement never waits for this
-## and firing never slows it. Direct-fire weapons also need line of sight.
+## target is inside the mount's FIRE_ARC cone (mount_facing: where the torso
+## points, not the legs). The torso turns at turn_rate (_aim_unit), so a
+## target well off to the side waits for it to come round. Movement never
+## waits for this and firing never slows it. Direct-fire weapons also need
+## line of sight.
 ## An indirect weapon (data flag `indirect`) fires at a target its side has
 ## spotted even without line of sight, but only while a living unit of the
 ## side can still see it (SimUnit.SENSOR_RANGE, current sight), at
@@ -632,12 +688,16 @@ func _fire_unit(u: SimUnit) -> void:
 	var t := get_unit(u.aim_target)
 	if t == null or t.destroyed:
 		return
-	var to_t := t.position - u.position
-	var dist := to_t.length()
-	if dist > 1e-4 and absf(wrapf(SimUnit.heading_toward(to_t) - u.heading, -PI, PI)) > FIRE_ARC:
-		return
-	var los := has_los(u, t)
+	var dist := u.position.distance_to(t.position)
+	var los := false
+	var los_known := false
 	for i in u.active_weapons():
+		if absf(bearing_off(u, t.position, mount_facing(u, i))) > FIRE_ARC:
+			continue
+		if not los_known:
+			# Only once some mount bears: the sight line is the costly part.
+			los = has_los(u, t)
+			los_known = true
 		var w: Dictionary = u.weapon_defs[i]
 		var d := _range_for(w, dist)
 		var mode := _shot_mode(u, t, i, dist, los)

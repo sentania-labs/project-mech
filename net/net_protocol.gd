@@ -79,7 +79,8 @@ const EVENT_FIELDS := {
 ##   8 combat order target (-1 none), 9 destroyed (0/1),
 ##   10 destroyed-parts bit mask, 11 heat, 12 overheated (0/1), 13 heat_level,
 ##   14..19 armour (six locations), 20..25 structure,
-##   26 aim target (-1 none), 27 torso twist, 28 hold fire (0/1),
+##   26 aim target (-1 none), 27 torso twist (radians, at most
+##   Battle.TORSO_TWIST_LIMIT either way), 28 hold fire (0/1),
 ##   29 movement pace (SimUnit.Pace; own when not walking an order),
 ##   30 single-unit walk order (0/1),
 ##   31.. reload per mount
@@ -455,7 +456,7 @@ static func _unit_error(v: Variant, u: SimUnit, unit_count: int) -> String:
 		return "order"
 	if a[26] != floorf(a[26]) or a[26] < -1.0 or a[26] >= unit_count:
 		return "aim"
-	if absf(a[27]) > Battle.FIRE_ARC + 1e-6:
+	if absf(a[27]) > Battle.TORSO_TWIST_LIMIT + 1e-6:
 		return "aim"
 	if a[28] not in [0.0, 1.0]:
 		return "flags"

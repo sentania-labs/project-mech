@@ -352,8 +352,9 @@ static func _medium_plan(b: Battle, st: Dictionary, u: SimUnit, foes: Array[SimU
 
 
 ## The enemy shooting the squadmate most recently hurt (within
-## UNDER_FIRE_WINDOW): the nearest spotted enemy facing it with a working
-## weapon that reaches it. Null if nobody is under fire.
+## UNDER_FIRE_WINDOW): the nearest spotted enemy facing it (its torso can
+## come round onto it: Battle.in_torso_reach) with a working weapon that
+## reaches it. Null if nobody is under fire.
 static func _shooter_of_hurt_ally(b: Battle, st: Dictionary, u: SimUnit, now: float) -> SimUnit:
 	var hurt: SimUnit = null
 	var latest := -INF
@@ -369,9 +370,9 @@ static func _shooter_of_hurt_ally(b: Battle, st: Dictionary, u: SimUnit, now: fl
 	for e in enemies(b, u):
 		if not reaches(e, hurt):
 			continue
-		var to_a := hurt.position - e.position
-		if to_a.length_squared() > 1e-6 \
-				and absf(wrapf(SimUnit.heading_toward(to_a) - e.heading, -PI, PI)) > Battle.FIRE_ARC:
+		# Facing it: its torso can come round onto it with the legs as they
+		# are (read from the visible heading only).
+		if not Battle.in_torso_reach(e, hurt.position):
 			continue
 		var d := e.position.distance_to(hurt.position)
 		if d < best_d:

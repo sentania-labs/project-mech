@@ -128,7 +128,8 @@ var hold_fire := false
 var aim_target: int = -1
 ## Upper body turn against the heading (radians, + = to the left, same sense
 ## as the heading). It turns toward the aim target at turn_rate, no farther
-## than Battle.FIRE_ARC either side, and back to 0 with nothing to aim at.
+## than Battle.TORSO_TWIST_LIMIT either side, and back to 0 with nothing to
+## aim at. Weapons fire along it (Battle.torso_facing), not along the legs.
 var torso_twist := 0.0
 
 

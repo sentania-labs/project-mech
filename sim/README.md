@@ -89,15 +89,44 @@ unit with `push_error` and returns null.
   weapon minimum range when that is farther, so it never drives into a
   weapon's dead zone.
 - Each step, a unit fires at its aim target (`unit.aim_target`: its attack
-  target, or on a move with no attack order the nearest spotted enemy a
-  working weapon can hit right now by the rules below, `battle.can_hit_now`:
-  an enemy of opportunity) once that is within
-  `Battle.FIRE_ARC` (30°) of its heading, at every mount that is working
+  target, or on a move with no attack order an enemy of opportunity, below)
+  once that is inside the firing cone, at every mount that is working
   (its location not destroyed), ready (reloaded, unit not overheated, per
   `weapons/weapon_state.gd`) and in range (`min_range` to `max_range`,
   inclusive, with the same 0.001 m slack, `Battle.ENGAGE_TOLERANCE`, that
-  lets an attacker hold just outside its engage range). Firing happens while closing too, so longer-range weapons
-  open fire first.
+  lets an attacker hold just outside its engage range). Firing happens
+  while closing too, so longer-range weapons open fire first.
+- Torso and firing cone. Firing follows the torso, not the legs. Two
+  constants, side by side at the top of `battle.gd` and both provisional
+  (the final numbers come from a separate study; tests derive every angle
+  from them):
+  - `Battle.TORSO_TWIST_LIMIT` (90°): how far the torso turns either side
+    of the legs' heading (`unit.torso_twist`, + = left), a 180° range.
+  - `Battle.FIRE_ARC` (45°): a weapon fires at a target within this either
+    side of where the torso points (`Battle.torso_facing(u)` = heading +
+    twist), a 90° cone.
+
+  The torso turns toward the aim target at the unit's `turn_rate`, so a
+  target off to the side is fired on only once the torso has come round
+  far enough to put it in the cone; with nothing to aim at it turns back to
+  straight ahead at the same rate. A target more than `TORSO_TWIST_LIMIT +
+  FIRE_ARC` (135° with today's numbers) off the heading is out of reach (`Battle.in_torso_reach`)
+  and cannot be hit while the legs keep their course: on a move the torso
+  waits at its limit; standing (no move order, or closing with an attack
+  order) the legs turn to face the target as they always have. The torso
+  never slows, stops or turns the legs. `Battle.mount_facing(u, i)` is the
+  cone's centre for mount `i`; today every mount points where the torso
+  does (it is the place to change if arms ever aim on their own).
+- Enemies of opportunity: on a move with no attack order, the unit aims at
+  a spotted enemy a working weapon can hit with the torso brought round
+  (`battle.can_hit_now`: in torso reach, range, line of sight or a live
+  spotter for indirect fire; reload and heat aside). One already inside
+  the torso's cone (`Battle.in_torso_cone`) comes first, so it keeps
+  shooting what it points at; then the nearest, ties by id.
+- The computer opponent (`RoleOrders`) plays by the same rules: its
+  units fire through the same battle code, and when it judges which enemy
+  is shooting a squadmate it counts an enemy whose torso can reach the
+  squadmate (`Battle.in_torso_reach`, read from the visible heading).
 - Every shot of a salvo rolls its own hit from `battle.rng` when fired, with
   `Accuracy.hit_chance(weapon, distance, target speed)`. It lands
   `distance / projectile_speed` seconds later (0 speed: the same step), at
@@ -170,8 +199,9 @@ lasts about one to two and a half minutes.
     target is destroyed.
   - On a `GOTO` the legs follow the path whatever the target; the upper
     body turns toward the aim target (`unit.torso_twist`, at `turn_rate`,
-    no more than `FIRE_ARC` either side of the heading) and the weapons
-    fire whenever range, line of sight and arc allow. Firing never stops or
+    no more than `TORSO_TWIST_LIMIT` either side of the heading) and the
+    weapons fire whenever range, line of sight and the torso's cone allow
+    (see "Torso and firing cone" above). Firing never stops or
     slows movement. A unit standing with no attack order does not fire.
   - Hold fire (`unit.hold_fire`, `order_hold_fire`) is a flag beside the
     two orders: the unit keeps both and keeps aiming but fires nothing,

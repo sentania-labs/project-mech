@@ -146,6 +146,45 @@ func test_joiner_moves_and_fires_with_both_orders_kept_in_sync() -> void:
 	rep.free()
 
 
+## The torso twists past FIRE_ARC (up to TORSO_TWIST_LIMIT) to fire at an
+## enemy off the side of the path: the state packet carries that twist
+## exactly and the joiner's check lets it through.
+func test_joiner_sees_a_wide_twist_at_an_enemy_abeam() -> void:
+	# The joiner's light walks +Z (heading PI); the enemy sits at the twist
+	# limit off its path, 150 m away.
+	var r := _runner(START + SimUnit.forward_for(PI + Battle.TORSO_TWIST_LIMIT) * 150.0)
+	var rep := ReplicaRunner.new()
+	rep.setup(7, [] as Array[int], Ground.new())
+	var b := r.battle
+	var u := b.units[JOINER_UNIT]
+	var ru := rep.battle.units[JOINER_UNIT]
+	b.order_attack(u, b.units[ENEMY])
+	b.order_move(u, GOAL)
+	var fired := [0]
+	r.stepped.connect(func(events: Array[Dictionary]) -> void:
+		for e in events:
+			if e.type == "weapon_fired" and e.unit == JOINER_UNIT:
+				fired[0] += 1)
+	var widest := 0.0
+	for i in 4 * Battle.STEPS_PER_SECOND:
+		r.step_once()
+		check(absf(u.heading - PI) < 1e-6 or absf(u.heading + PI) < 1e-6, "legs on the path (step %d)" % i)
+		_sync(r, rep)
+		check(absf(ru.torso_twist - u.torso_twist) < 1e-12, "joiner has the twist exactly (step %d)" % i)
+		widest = maxf(widest, absf(ru.torso_twist))
+	check(widest > Battle.FIRE_ARC, "the joiner saw a twist past FIRE_ARC (%.1f deg)" % rad_to_deg(widest))
+	check(fired[0] >= 1, "the host fired across (%d salvos)" % fired[0])
+	# The largest twist there is goes through the joiner's checks.
+	var s := NetProtocol.encode_state(b)
+	var a: PackedFloat64Array = s.units[JOINER_UNIT]
+	a[27] = -Battle.TORSO_TWIST_LIMIT
+	s.units[JOINER_UNIT] = a
+	check_eq(NetProtocol.apply_state(s, rep.battle), "", "a twist at the limit applies")
+	check(absf(ru.torso_twist + Battle.TORSO_TWIST_LIMIT) < 1e-12, "and arrives exact")
+	r.free()
+	rep.free()
+
+
 func test_state_checks_and_version() -> void:
 	var r := _runner()
 	var rep := ReplicaRunner.new()
@@ -155,7 +194,8 @@ func test_state_checks_and_version() -> void:
 	var good := NetProtocol.encode_state(r.battle)
 	check_eq(NetProtocol.apply_state(good.duplicate(true), rep.battle), "", "a sound state applies")
 	var bad := {
-		"torso twist past the arc": [27, Battle.FIRE_ARC + 0.01],
+		"torso twist past the limit": [27, Battle.TORSO_TWIST_LIMIT + 0.01],
+		"torso twist past the limit, right": [27, -Battle.TORSO_TWIST_LIMIT - 0.01],
 		"aim target outside the roster": [26, 8.0],
 		"aim target not a whole number": [26, 0.5],
 		"hold fire not a flag": [28, 0.5],
