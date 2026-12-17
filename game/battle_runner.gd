@@ -134,6 +134,12 @@ func display_heading(u: SimUnit) -> float:
 	return lerp_angle(prev, u.heading, alpha())
 
 
+## The torso twist to draw: the battle's own. (The LAN joiner's replica
+## guesses it between state packets.)
+func display_twist(u: SimUnit) -> float:
+	return u.torso_twist
+
+
 func display_position(u: SimUnit) -> Vector3:
 	var p := display_xz(u)
 	return Vector3(p.x, float(ground.height_at(p.x, p.y)), p.y)

@@ -338,16 +338,18 @@ func reset_stance() -> void:
 	_pose()
 
 
-## Something (the battle display) is aiming the torso: it blends to the aim
-## yaw (set_torso_aim_yaw, straight ahead by default) over the hips and holds
-## there; no scan, no counter-turn.
+## Something (the battle display) is aiming the torso: the scan and the run
+## counter-turn blend out, leaving the torso on the aim yaw
+## (set_torso_aim_yaw, straight ahead by default) over the hips.
 func set_torso_aiming(aiming: bool) -> void:
 	_torso_aiming = aiming
 
 
-## Where the torso points while aimed (set_torso_aiming, aim_now): radians
-## against the heading, + = to the left, the simulation's torso twist. 0
-## (the default) is straight ahead. A free torso scans as before.
+## Where the torso points (radians against the heading, + = to the left):
+## the simulation's torso twist. 0 (the default) is straight ahead. The
+## torso always follows it; a free (not aiming) torso scans and counter-turns
+## on top of it, so the scan blending in or out never drags the torso away
+## from the twist, and a twist that moves smoothly is drawn smoothly.
 func set_torso_aim_yaw(yaw: float) -> void:
 	if is_finite(yaw):
 		_torso_aim_yaw = yaw
@@ -366,10 +368,14 @@ func set_arm_swing_scale(side: String, scale: float) -> void:
 
 ## A weapon fires now: bring the torso (and the arm, for "left" or "right")
 ## to bear at once, so the shot leaves an aimed gun, and hold it there for
-## FIRE_HOLD seconds. Poses straight away.
-func aim_now(arm_side: String = "") -> void:
+## FIRE_HOLD seconds. Poses straight away. `yaw` is the twist the shot was
+## fired with (the weapon_fired event's), when known: the shot pose uses it
+## rather than whatever twist the display last had.
+func aim_now(arm_side: String = "", yaw: float = NAN) -> void:
 	if not _ready_to_walk:
 		return
+	if is_finite(yaw):
+		_torso_aim_yaw = yaw
 	_torso_hold = FIRE_HOLD
 	_torso_free = 0.0
 	_torso_yaw = -_hip_yaw + _torso_aim_yaw
@@ -1041,7 +1047,7 @@ func _update_upper_body(delta: float) -> void:
 	_hip_yaw = lerpf(_hip_yaw, hip, f)
 	var free := smoothstep(0.0, 1.0, _torso_free)
 	var scan := _scan_yaw * smoothstep(0.0, 1.0, _scan_on)
-	_torso_yaw = -_hip_yaw + (1.0 - free) * _torso_aim_yaw + free * (scan - counter_rotation * _run * _hip_yaw)
+	_torso_yaw = -_hip_yaw + _torso_aim_yaw + free * (scan - counter_rotation * _run * _hip_yaw)
 	var amp := deg_to_rad(lerpf(arm_swing_walk_deg, arm_swing_run_deg, _run)) * inv
 	for side in SIDES:
 		var opposite := "right" if side == "left" else "left"

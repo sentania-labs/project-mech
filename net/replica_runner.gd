@@ -58,6 +58,19 @@ func alpha() -> float:
 	return clampf(_since / state_period, 0.0, 1.0)
 
 
+## The torso twist to draw. State packets come STATE_RATE times a second,
+## so between them the twist is carried on the way the host turns it
+## (Battle.turned_twist: toward the aim target at the unit's turn rate, for
+## the time since the packet, at most one and a half state periods). The
+## torso then moves smoothly, and is where the host had it when a shot's
+## event (fired with the host's twist) arrives: no jump into the shot pose.
+func display_twist(u: SimUnit) -> float:
+	if not has_state or u.destroyed:
+		return u.torso_twist
+	var t := clampf(_since, 0.0, state_period * 1.5)
+	return Battle.turned_twist(u, battle.get_unit(u.aim_target), t)
+
+
 ## Take a state packet. Returns false (and counts it) if it fails a check.
 func apply_state(msg: Dictionary) -> bool:
 	if battle == null:

@@ -356,7 +356,9 @@ func facing() -> Basis:
 
 
 ## Put the unit at ground point `pos` facing `unit_heading`, walk, follow damage.
-func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) -> void:
+## `twist` is the torso twist to draw (BattleRunner.display_twist); NAN for
+## the unit's own.
+func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float, twist: float = NAN) -> void:
 	if not collapsed:
 		position = pos
 		heading = unit_heading
@@ -367,7 +369,7 @@ func update_from(u: SimUnit, pos: Vector3, unit_heading: float, delta: float) ->
 			# toward a far target still scans and swings.
 			walker.set_torso_aiming(engaged)
 			# The sim's upper body twist toward the target (legs follow the path).
-			walker.set_torso_aim_yaw(u.torso_twist)
+			walker.set_torso_aim_yaw(twist if is_finite(twist) else u.torso_twist)
 			for s in MechWalker.SIDES:
 				walker.set_arm_aiming(s, engaged)
 			walker.tick(delta)
@@ -706,11 +708,18 @@ func _update_ring() -> void:
 
 ## World point to fire from for a weapon on `loc`. Asked when a shot goes
 ## out: the walker brings that weapon to bear first (aim_now), so the shot
-## never leaves a gun that is still swinging or scanning.
-func muzzle_point(loc: String) -> Vector3:
+## never leaves a gun that is still swinging or scanning. `twist` is the
+## torso twist the shot was fired with (the weapon_fired event's), NAN when
+## not known. The offset from the gun's mesh points where the torso does,
+## not along the legs.
+func muzzle_point(loc: String, twist: float = NAN) -> Vector3:
 	if walker != null and not collapsed:
-		walker.aim_now(loc.trim_prefix("arm_") if loc.begins_with("arm_") else "")
-	var fwd := -facing().z
+		walker.aim_now(loc.trim_prefix("arm_") if loc.begins_with("arm_") else "", twist)
+	var turn := twist
+	if not is_finite(turn):
+		turn = walker.torso_yaw() if walker != null and not collapsed else 0.0
+	var aim := Basis(Vector3.UP, heading + turn)
+	var fwd := -aim.z
 	if has_model:
 		var ps := parts_at(loc)
 		if not ps.is_empty():
@@ -719,7 +728,7 @@ func muzzle_point(loc: String) -> Vector3:
 			var box := _global_aabb(m)
 			return box.get_center() + fwd * box.size.length() * 0.25
 	var y := height * (0.85 if loc == "head" else 0.65)
-	var across := facing().x * (2.0 if loc == "arm_right" else (-2.0 if loc == "arm_left" else 0.0))
+	var across := aim.x * (2.0 if loc == "arm_right" else (-2.0 if loc == "arm_left" else 0.0))
 	return global_position + Vector3.UP * y + across + fwd * 1.5
 
 

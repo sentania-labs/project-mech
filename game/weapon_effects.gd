@@ -26,6 +26,9 @@ var runner: BattleRunner
 var displays: Dictionary = {}
 
 var _items: Array[Dictionary] = []
+## unit id -> the torso twist of its latest weapon_fired event: the shot's
+## lines and rounds leave from the gun as it was when the battle fired.
+var _fired_twist: Dictionary = {}
 var _box: BoxMesh
 var _sphere: SphereMesh
 var _materials: Dictionary = {}
@@ -46,6 +49,7 @@ func on_events(events: Array[Dictionary]) -> void:
 		var e := events[i]
 		match e.type:
 			"weapon_fired":
+				_fired_twist[int(e.unit)] = float(e.get("twist", NAN))
 				if float(e.travel_time) > 0.0:
 					_spawn_projectiles(e)
 			"shot_landed":
@@ -99,7 +103,7 @@ func muzzle(uid: int, mount: int) -> Vector3:
 	var u := runner.battle.get_unit(uid)
 	if d == null or u == null:
 		return Vector3.ZERO
-	return d.muzzle_point(String(u.weapons[mount].location))
+	return d.muzzle_point(String(u.weapons[mount].location), float(_fired_twist.get(uid, NAN)))
 
 
 ## A deterministic point near the target where a miss goes: on the ground a

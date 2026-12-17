@@ -21,8 +21,11 @@ static func setup(seed_value: int) -> Battle:
 	b.order_attack(b1, r1)
 	b.order_attack(b2, r2)
 	b.order_attack(r1, b2)
-	# r2 goes round the flank first; it is told to attack later.
+	# r2 goes round the flank first; it is told to attack later. It holds
+	# fire on the way: the torso's reach would otherwise give it shots of
+	# opportunity at the fight it walks past.
 	b.order_move(r2, Vector2(160, 0))
+	b.order_hold_fire(r2, true)
 	return b
 
 ## Run to the end (one side gone or `max_seconds`) and return every event.
@@ -37,6 +40,7 @@ static func run(seed_value: int, max_seconds: float = 120.0) -> Array:
 		b.step()
 		if b.step_count == 20 * Battle.STEPS_PER_SECOND:
 			b.order_attack(b.units[3], b.units[0])
+			b.order_hold_fire(b.units[3], false)
 			fighting[3] = true
 		# A fighter left idle by its target's death takes the nearest enemy.
 		for u in b.units:
